@@ -1,0 +1,919 @@
+import { useEffect, useState } from "react";
+import {
+  CONFIG,
+  INITIAL_PLANS,
+  INITIAL_SETTINGS,
+  INITIAL_TOOLS,
+  INITIAL_USERS,
+  readStore,
+} from "./data";
+import { runTool } from "./utils/toolProcessor";
+import { saveOrderFile } from "./utils/orderFilesDb";
+import {
+  isCloudEnabled,
+  pushCloudPrintOrder,
+  subscribeCloudPlanRequests,
+  subscribeCloudPrintOrders,
+  updateCloudPlanStatus,
+} from "./utils/cloudBridge";
+import AdminPanel from "./components/AdminPanel";
+import CustomerAuth from "./components/CustomerAuth";
+import QrPrintPage from "./components/QrPrintPage";
+import TokenDisplayScreen from "./components/TokenDisplayScreen";
+import ShopDeskSection from "./components/ShopDeskSection";
+import ToolsSection from "./components/ToolsSection";
+import IdCardA4Maker from "./components/IdCardA4Maker";
+import WalletSection from "./components/WalletSection";
+import PremiumSection from "./components/PremiumSection";
+import ToolWorkbenchModal from "./components/ToolWorkbenchModal";
+import "./App.css";
+
+export default function App() {
+  const isAdmin = window.location.pathname.startsWith("/admin");
+  const isQrPrint = window.location.pathname.startsWith("/qr-print");
+  const isDisplay = window.location.pathname.startsWith("/display");
+
+  const [tab, setTab] = useState("home");
+  const [category, setCategory] = useState("all");
+  const [search, setSearch] = useState("");
+  const [user, setUser] = useState(() => ({
+    ...CONFIG.defaultUser,
+    ...readStore("afd_v5_user", {}),
+  }));
+  const [isCustomerLoggedIn, setIsCustomerLoggedIn] = useState(() =>
+    readStore("afd_v5_customer_auth", true)
+  );
+  const [loginName, setLoginName] = useState("");
+  const [loginPhone, setLoginPhone] = useState("");
+  const [loginError, setLoginError] = useState("");
+
+  const [tools, setTools] = useState(() => readStore("afd_v5_tools", INITIAL_TOOLS));
+  const [plans] = useState(() => readStore("afd_v5_plans", INITIAL_PLANS));
+  const [orders, setOrders] = useState(() => readStore("afd_v5_orders", []));
+  const [walletLogs, setWalletLogs] = useState(() => readStore("afd_v5_logs", []));
+  const [topupRequests, setTopupRequests] = useState(() =>
+    readStore("afd_v5_topup_reqs", [])
+  );
+  const [planRequests, setPlanRequests] = useState(() =>
+    readStore("afd_v5_plan_reqs", [])
+  );
+  const [managedUsers, setManagedUsers] = useState(() =>
+    readStore("afd_v5_users", INITIAL_USERS)
+  );
+  const [settings, setSettings] = useState(() => ({
+    ...INITIAL_SETTINGS,
+    ...readStore("afd_v5_settings", {}),
+  }));
+  const [draftSettings, setDraftSettings] = useState(() => ({
+    ...INITIAL_SETTINGS,
+    ...readStore("afd_v5_settings", {}),
+  }));
+  const [toast, setToast] = useState("");
+  const [topupAmount, setTopupAmount] = useState(100);
+
+  const [activeTool, setActiveTool] = useState(null);
+  const [files, setFiles] = useState([]);
+  const [payUsing, setPayUsing] = useState("trial");
+  const [utrRef, setUtrRef] = useState("");
+  const [walletUtr, setWalletUtr] = useState("");
+  const [cropRatio, setCropRatio] = useState("passport");
+  const [customCrop, setCustomCrop] = useState(null);
+  const [width, setWidth] = useState(413);
+  const [height, setHeight] = useState(531);
+  const [quality, setQuality] = useState(65);
+  const [panMode, setPanMode] = useState("photo");
+  const [passportOpts, setPassportOpts] = useState({
+    cropZoom: 1,
+    cropX: 50,
+    cropY: 25,
+    borderWidth: 4,
+    borderColor: "#1e293b",
+  });
+  const [compressOpts, setCompressOpts] = useState({
+    compressMode: "quality",
+    targetSize: 50,
+    targetUnit: "KB",
+  });
+  const [busy, setBusy] = useState(false);
+  const [modalErr, setModalErr] = useState("");
+  const [output, setOutput] = useState(null);
+
+  const goToTab = (nextTab) => {
+    setTab((prev) => {
+      if (prev === nextTab) return prev;
+      window.history.pushState(
+        { afdTab: nextTab, afdToolId: null },
+        "",
+        `#${nextTab}`
+      );
+      return nextTab;
+    });
+  };
+
+  useEffect(() => {
+    const validTabs = ["home", "tools", "idcard", "shop", "wallet", "premium"];
+    const hashTab = window.location.hash.replace("#", "").split("/")[0];
+    const startTab = validTabs.includes(hashTab) ? hashTab : "home";
+    setTab(startTab);
+    window.history.replaceState(
+      { afdTab: startTab, afdToolId: null },
+      "",
+      `#${startTab}`
+    );
+
+    const handlePopState = (e) => {
+      const state = e.state;
+      if (state && validTabs.includes(state.afdTab)) {
+        setTab(state.afdTab);
+        if (!state.afdToolId) setActiveTool(null);
+        return;
+      }
+      const nextHash = window.location.hash.replace("#", "").split("/")[0];
+      setTab(validTabs.includes(nextHash) ? nextHash : "home");
+      setActiveTool(null);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  useEffect(() => {
+    const playBeep = () => {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.frequency.value = 880;
+        osc.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.18);
+      } catch {
+        // ignore audio autoplay block
+      }
+    };
+
+    const onStorage = (e) => {
+      if (!e.newValue) return;
+      try {
+        if (e.key === "afd_v5_orders") {
+          const updated = JSON.parse(e.newValue);
+          setOrders(updated);
+          if (
+            (isAdmin || tab === "shop") &&
+            updated[0]?.orderType === "QR Print"
+          ) {
+            playBeep();
+          }
+        } else if (e.key === "afd_v5_plan_reqs") {
+          const updatedPlans = JSON.parse(e.newValue);
+          setPlanRequests(updatedPlans);
+          if (isAdmin && updatedPlans[0]?.status === "Pending Approval") {
+            playBeep();
+          }
+        } else if (e.key === "afd_v5_topup_reqs") {
+          const updatedTopups = JSON.parse(e.newValue);
+          setTopupRequests(updatedTopups);
+          if (isAdmin && updatedTopups[0]?.status === "Pending Verification") {
+            playBeep();
+          }
+        }
+      } catch {
+        // ignore malformed storage event
+      }
+    };
+
+    window.addEventListener("storage", onStorage);
+
+    let unsubCloudOrders = () => {};
+    let unsubCloudPlans = () => {};
+    if (isCloudEnabled()) {
+      unsubCloudOrders = subscribeCloudPrintOrders((cloudRows) => {
+        if (!cloudRows.length) return;
+        setOrders((prev) => {
+          const cloudIds = new Set(cloudRows.map((r) => r.id));
+          const localOnly = prev.filter((p) => !cloudIds.has(p.id));
+          return [...cloudRows, ...localOnly];
+        });
+        if (isAdmin || tab === "shop") playBeep();
+      });
+      unsubCloudPlans = subscribeCloudPlanRequests((cloudReqs) => {
+        if (!cloudReqs.length) return;
+        setPlanRequests((prev) => {
+          const cloudIds = new Set(cloudReqs.map((r) => r.id));
+          const localOnly = prev.filter((p) => !cloudIds.has(p.id));
+          return [...cloudReqs, ...localOnly];
+        });
+        if (isAdmin && cloudReqs[0]?.status === "Pending Approval") playBeep();
+      });
+    }
+
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      unsubCloudOrders();
+      unsubCloudPlans();
+    };
+  }, [isAdmin, tab]);
+
+  useEffect(() => localStorage.setItem("afd_v5_user", JSON.stringify(user)), [user]);
+  useEffect(
+    () => localStorage.setItem("afd_v5_customer_auth", JSON.stringify(isCustomerLoggedIn)),
+    [isCustomerLoggedIn]
+  );
+  useEffect(() => localStorage.setItem("afd_v5_tools", JSON.stringify(tools)), [tools]);
+  useEffect(() => localStorage.setItem("afd_v5_orders", JSON.stringify(orders)), [orders]);
+  useEffect(() => localStorage.setItem("afd_v5_logs", JSON.stringify(walletLogs)), [walletLogs]);
+  useEffect(
+    () => localStorage.setItem("afd_v5_topup_reqs", JSON.stringify(topupRequests)),
+    [topupRequests]
+  );
+  useEffect(
+    () => localStorage.setItem("afd_v5_plan_reqs", JSON.stringify(planRequests)),
+    [planRequests]
+  );
+  useEffect(
+    () => localStorage.setItem("afd_v5_users", JSON.stringify(managedUsers)),
+    [managedUsers]
+  );
+  useEffect(
+    () => localStorage.setItem("afd_v5_settings", JSON.stringify(settings)),
+    [settings]
+  );
+
+  const activeUpiId = (settings.upiId || CONFIG.upiId).trim();
+  const buildUpiUrl = (amount, note) =>
+    `upi://pay?pa=${encodeURIComponent(activeUpiId)}&pn=${encodeURIComponent(
+      settings.shopName
+    )}&am=${Math.max(1, Number(amount) || 1).toFixed(2)}&cu=INR&tn=${encodeURIComponent(
+      note
+    )}`;
+
+  const handleCopyUpi = () => {
+    navigator.clipboard?.writeText(activeUpiId);
+    setToast(`UPI ID copy ho gayi: ${activeUpiId}`);
+  };
+
+  const getPrice = (baseOrTool, toolDiscount = 0) => {
+    const matchedTool =
+      baseOrTool && typeof baseOrTool === "object"
+        ? baseOrTool
+        : tools.find(
+            (t) =>
+              Number(t.price) === Number(baseOrTool) && Number(t.discount) > 0
+          );
+    const rawBase =
+      baseOrTool && typeof baseOrTool === "object"
+        ? Number(baseOrTool.price) || 0
+        : Number(baseOrTool) || 0;
+    const rawDiscount = toolDiscount || Number(matchedTool?.discount) || 0;
+    const clampedDiscount = Math.max(0, Math.min(100, rawDiscount));
+    const afterTool = Math.max(
+      0,
+      Math.round(rawBase * (1 - clampedDiscount / 100))
+    );
+    return user.activePlan
+      ? Math.max(
+          0,
+          Math.round(afterTool * (1 - user.activePlan.discountPercent / 100))
+        )
+      : afterTool;
+  };
+
+  const openTool = (tool) => {
+    const toolPrice = getPrice(tool.price, tool.discount);
+    setActiveTool(tool);
+    setFiles([]);
+    setOutput(null);
+    setCustomCrop(null);
+    setModalErr("");
+    setUtrRef("");
+    if (user.trialsLeft > 0) setPayUsing("trial");
+    else if (user.wallet >= toolPrice) setPayUsing("wallet");
+    else setPayUsing("upi");
+    window.history.pushState(
+      { afdTab: tab, afdToolId: tool.id },
+      "",
+      `#${tab}/${tool.id}`
+    );
+  };
+
+  function handleSaveShopProfile(profile) {
+    setUser((p) => ({ ...p, ...profile }));
+    setManagedUsers((prev) =>
+      prev.map((u) => (u.phone === user.phone ? { ...u, ...profile } : u))
+    );
+  }
+
+  function handleCustomerLogin({ phone, password }) {
+    const cleanPhone = String(phone || "").replace(/\D/g, "");
+    if (cleanPhone.length !== 10) {
+      setLoginError("Kripya valid 10-digit mobile number daalein.");
+      return;
+    }
+
+    const existing = managedUsers.find((u) => u.phone === cleanPhone);
+    if (!existing) {
+      setLoginError("Ye number registered nahi hai. Upar Register tab par click karein.");
+      return;
+    }
+
+    if (existing.password && existing.password !== password) {
+      setLoginError("Galat password hai. Dobara check karein.");
+      return;
+    }
+
+    setLoginError("");
+    const left = Math.max(0, existing.trialsMax - existing.trialsUsed);
+    setUser({
+      name: existing.name,
+      phone: existing.phone,
+      wallet: existing.wallet,
+      trialsLeft: left,
+      shopName: existing.shopName || "",
+      upiId: existing.upiId || "",
+      bwRate: existing.bwRate || 2,
+      colorRate: existing.colorRate || 10,
+      activePlan: existing.activePlan || (user.phone === existing.phone ? user.activePlan : null),
+    });
+    setIsCustomerLoggedIn(true);
+    goToTab("home");
+    setToast(`Welcome back, ${existing.name}!`);
+  }
+
+  function handleCustomerRegister({ name, phone, password, confirmPassword }) {
+    const cleanName = String(name || "").trim();
+    const cleanPhone = String(phone || "").replace(/\D/g, "");
+    if (cleanName.length < 2) {
+      setLoginError("Kripya apna poora naam daalein.");
+      return;
+    }
+    if (cleanPhone.length !== 10) {
+      setLoginError("Kripya valid 10-digit mobile number daalein.");
+      return;
+    }
+    if (String(password || "").length < 4) {
+      setLoginError("Password kam se kam 4 characters ka rakhein.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setLoginError("Password aur Confirm Password match nahi kar rahe.");
+      return;
+    }
+
+    const already = managedUsers.find((u) => u.phone === cleanPhone);
+    if (already) {
+      setLoginError("Ye mobile number pehle se registered hai. Login tab use karein.");
+      return;
+    }
+
+    const newRecord = {
+      id: `u-${Date.now()}`,
+      name: cleanName,
+      phone: cleanPhone,
+      password,
+      shopName: `${cleanName} Print Center`,
+      upiId: "",
+      bwRate: 2,
+      colorRate: 10,
+      wallet: 0,
+      trialsUsed: 0,
+      trialsMax: 2,
+      expiry: "None",
+    };
+
+    setLoginError("");
+    setManagedUsers((prev) => [newRecord, ...prev]);
+    setUser({
+      name: cleanName,
+      phone: cleanPhone,
+      shopName: newRecord.shopName,
+      upiId: "",
+      bwRate: 2,
+      colorRate: 10,
+      wallet: 0,
+      trialsLeft: 2,
+      activePlan: null,
+    });
+    setIsCustomerLoggedIn(true);
+    goToTab("home");
+    setToast(`Account ban gaya! Welcome, ${cleanName} (2 Free Trials mile).`);
+  }
+
+  async function handleGenerate(e) {
+    e.preventDefault();
+    if (!activeTool) return;
+    setModalErr("");
+    setBusy(true);
+    try {
+      const price = getPrice(activeTool.price, activeTool.discount);
+      let paymentLabel = `UPI ₹${price}`;
+
+      if (payUsing === "trial") {
+        if (user.trialsLeft <= 0) throw new Error("Free trials khatam ho chuke hain.");
+      } else if (payUsing === "wallet") {
+        if (user.wallet < price) throw new Error("Wallet balance kam hai. Add Money karein.");
+      } else if (payUsing === "upi" && price > 0) {
+        const cleanUtr = utrRef.replace(/\D/g, "");
+        if (cleanUtr.length !== 12) {
+          throw new Error("Kripya exact 12-digit numeric UTR / Ref ID daalein.");
+        }
+        paymentLabel = `UPI ₹${price} (UTR: ${cleanUtr})`;
+      }
+
+      const res = await runTool(activeTool.id, files, {
+        cropRatio,
+        customCrop,
+        width,
+        height,
+        quality,
+        panMode,
+        ...passportOpts,
+        ...compressOpts,
+      });
+
+      if (payUsing === "trial") {
+        setUser((p) => ({ ...p, trialsLeft: Math.max(0, p.trialsLeft - 1) }));
+        setManagedUsers((prev) =>
+          prev.map((u) =>
+            u.phone === user.phone
+              ? { ...u, trialsUsed: Math.min(u.trialsMax, u.trialsUsed + 1) }
+              : u
+          )
+        );
+        paymentLabel = "Free Trial Used";
+      } else if (payUsing === "wallet") {
+        setUser((p) => ({ ...p, wallet: Math.max(0, p.wallet - price) }));
+        setManagedUsers((prev) =>
+          prev.map((u) =>
+            u.phone === user.phone
+              ? { ...u, wallet: Math.max(0, u.wallet - price) }
+              : u
+          )
+        );
+        setWalletLogs((p) => [
+          {
+            id: Date.now(),
+            phone: user.phone,
+            text: `${activeTool.title} (-₹${price})`,
+            status: "Completed",
+            time: new Date().toLocaleTimeString("en-IN"),
+          },
+          ...p,
+        ]);
+        paymentLabel = `Wallet ₹${price}`;
+      }
+
+      const orderId = `AFD-${Date.now()}`;
+      try {
+        await saveOrderFile(orderId, res.url);
+      } catch {
+        // IndexedDB unavailable hone par fallback blob URL use hoga
+      }
+
+      setOrders((p) => [
+        {
+          id: orderId,
+          ownerPhone: user.phone,
+          shopName: user.shopName || settings.shopName,
+          toolTitle: activeTool.title,
+          fileName: res.filename,
+          fileUrl: res.url,
+          isPdf: Boolean(res.isPdf),
+          orderType: "Utility Tool",
+          copies: 1,
+          paymentLabel,
+          status: "Pending",
+          time: new Date().toLocaleTimeString("en-IN"),
+        },
+        ...p,
+      ]);
+      setOutput(res);
+      setUtrRef("");
+      setToast(`${activeTool.title} ready hai! Neeche se download karein.`);
+    } catch (err) {
+      setModalErr(err.message || "Error aaya. Dobara try karein.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const handleSubmitTopupRequest = (amount, utr) => {
+    const reqId = `TOP-${Date.now().toString().slice(-6)}`;
+    const now = new Date().toLocaleTimeString("en-IN");
+    setTopupRequests((prev) => [
+      {
+        id: reqId,
+        userName: user.name || "Customer",
+        phone: user.phone,
+        amount,
+        utr,
+        status: "Pending Verification",
+        time: now,
+      },
+      ...prev,
+    ]);
+    setWalletLogs((prev) => [
+      {
+        id: reqId,
+        phone: user.phone,
+        text: `Wallet Top-up Request (+₹${amount} • UTR: ${utr})`,
+        status: "Pending Verification",
+        time: now,
+      },
+      ...prev,
+    ]);
+    setWalletUtr("");
+    setToast(`₹${amount} request submit ho gayi (Pending Verification).`);
+  };
+
+  const handleApproveTopup = (reqId) => {
+    const target = topupRequests.find((r) => r.id === reqId);
+    if (!target || target.status !== "Pending Verification") return;
+    setTopupRequests((prev) =>
+      prev.map((r) => (r.id === reqId ? { ...r, status: "Approved" } : r))
+    );
+    setWalletLogs((prev) =>
+      prev.map((l) => (l.id === reqId ? { ...l, status: "Approved" } : l))
+    );
+    setManagedUsers((prev) =>
+      prev.map((u) =>
+        u.phone === target.phone ? { ...u, wallet: u.wallet + target.amount } : u
+      )
+    );
+    if (target.phone === user.phone) {
+      setUser((p) => ({ ...p, wallet: p.wallet + target.amount }));
+    }
+  };
+
+  const handleRejectTopup = (reqId) => {
+    setTopupRequests((prev) =>
+      prev.map((r) => (r.id === reqId ? { ...r, status: "Rejected" } : r))
+    );
+    setWalletLogs((prev) =>
+      prev.map((l) => (l.id === reqId ? { ...l, status: "Rejected" } : l))
+    );
+  };
+
+  const handleSubmitPlanRequest = (plan, utr) => {
+    const reqId = `PLN-${Date.now().toString().slice(-6)}`;
+    const now = new Date().toLocaleTimeString("en-IN");
+    setPlanRequests((prev) => [
+      {
+        id: reqId,
+        userName: user.name || "Customer",
+        phone: user.phone,
+        planId: plan.id,
+        planName: plan.name,
+        price: plan.price,
+        discountPercent: plan.discountPercent,
+        utr,
+        status: "Pending Approval",
+        time: now,
+      },
+      ...prev,
+    ]);
+    setToast(`${plan.name} request submit ho gayi (Pending Approval).`);
+  };
+
+  const handleApprovePlan = (reqId) => {
+    const target = planRequests.find((r) => r.id === reqId);
+    if (!target || target.status !== "Pending Approval") return;
+    const nextPlan = {
+      name: target.planName,
+      discountPercent: target.discountPercent,
+    };
+    setPlanRequests((prev) =>
+      prev.map((r) => (r.id === reqId ? { ...r, status: "Approved" } : r))
+    );
+    if (target.cloudDocId) {
+      updateCloudPlanStatus(target.cloudDocId, "Approved").catch(() => {});
+    }
+    setManagedUsers((prev) =>
+      prev.map((u) =>
+        u.phone === target.phone
+          ? { ...u, trialsMax: u.trialsMax + 5, activePlan: nextPlan }
+          : u
+      )
+    );
+    if (target.phone === user.phone) {
+      setUser((p) => ({
+        ...p,
+        trialsLeft: p.trialsLeft + 5,
+        activePlan: nextPlan,
+      }));
+    }
+  };
+
+  const handleRejectPlan = (reqId) => {
+    const target = planRequests.find((r) => r.id === reqId);
+    setPlanRequests((prev) =>
+      prev.map((r) => (r.id === reqId ? { ...r, status: "Rejected" } : r))
+    );
+    if (target?.cloudDocId) {
+      updateCloudPlanStatus(target.cloudDocId, "Rejected").catch(() => {});
+    }
+  };
+
+  if (isDisplay) {
+    return (
+      <TokenDisplayScreen
+        shopName={user.shopName || settings.shopName}
+        orders={orders}
+      />
+    );
+  }
+
+  if (isQrPrint) {
+    const params = new URLSearchParams(window.location.search);
+    const paramShop = (params.get("shop") || "").trim();
+    const paramUpi = (params.get("upi") || "").trim();
+    const paramOwner = (params.get("owner") || "").trim();
+    const ownerRecord = managedUsers.find((u) => u.phone === paramOwner);
+    const effectiveShop =
+      paramShop || ownerRecord?.shopName || settings.shopName;
+    const effectiveUpi = paramUpi || ownerRecord?.upiId || activeUpiId;
+    const effectiveBw = Math.max(
+      1,
+      Number(params.get("bw")) || ownerRecord?.bwRate || 2
+    );
+    const effectiveColor = Math.max(
+      1,
+      Number(params.get("color")) || ownerRecord?.colorRate || 10
+    );
+    const qrSettings = {
+      ...settings,
+      shopName: effectiveShop,
+      bwRate: effectiveBw,
+      colorRate: effectiveColor,
+    };
+    const buildQrPrintUpiUrl = (amount, note) =>
+      `upi://pay?pa=${encodeURIComponent(effectiveUpi)}&pn=${encodeURIComponent(
+        effectiveShop
+      )}&am=${Math.max(1, Number(amount) || 1).toFixed(2)}&cu=INR&tn=${encodeURIComponent(
+        note
+      )}`;
+
+    return (
+      <QrPrintPage
+        settings={qrSettings}
+        activeUpiId={effectiveUpi}
+        buildUpiUrl={buildQrPrintUpiUrl}
+        onAddQrOrder={(order, rawFile) => {
+          const fullOrder = {
+            ...order,
+            shopName: effectiveShop,
+            ownerPhone: paramOwner || ownerRecord?.phone || "",
+          };
+          setOrders((prev) => [fullOrder, ...prev]);
+          if (isCloudEnabled()) {
+            pushCloudPrintOrder(fullOrder, rawFile).catch(() => {});
+          }
+        }}
+        onOpenPremium={() => {
+          window.location.href = "/#premium";
+        }}
+      />
+    );
+  }
+
+  if (isAdmin) {
+    return (
+      <AdminPanel
+        settings={settings}
+        setSettings={setSettings}
+        draftSettings={draftSettings}
+        setDraftSettings={setDraftSettings}
+        tools={tools}
+        setTools={setTools}
+        orders={orders}
+        setOrders={setOrders}
+        managedUsers={managedUsers}
+        setManagedUsers={setManagedUsers}
+        user={user}
+        setUser={setUser}
+        topupRequests={topupRequests}
+        onApproveTopup={handleApproveTopup}
+        onRejectTopup={handleRejectTopup}
+        planRequests={planRequests}
+        onApprovePlan={handleApprovePlan}
+        onRejectPlan={handleRejectPlan}
+      />
+    );
+  }
+
+  if (!isCustomerLoggedIn) {
+    return (
+      <CustomerAuth
+        shopName={settings.shopName}
+        loginName={loginName}
+        setLoginName={setLoginName}
+        loginPhone={loginPhone}
+        setLoginPhone={setLoginPhone}
+        loginError={loginError}
+        setLoginError={setLoginError}
+        onLogin={handleCustomerLogin}
+        onRegister={handleCustomerRegister}
+        onDemoLogin={() => {
+          setUser(CONFIG.defaultUser);
+          setIsCustomerLoggedIn(true);
+        }}
+      />
+    );
+  }
+
+  const filteredTools = tools.filter((t) => {
+    if (t.enabled === false) return false;
+    const catMatch = category === "all" || t.category === category;
+    const q = search.trim().toLowerCase();
+    return (
+      catMatch &&
+      (!q ||
+        t.title.toLowerCase().includes(q) ||
+        t.desc.toLowerCase().includes(q) ||
+        t.category.toLowerCase().includes(q))
+    );
+  });
+
+  const safeTopup = Math.max(10, Number(topupAmount) || 10);
+
+  return (
+    <>
+      <header className="topbar">
+        <div>
+          <h1 className="brand-title">{settings.shopName}</h1>
+          <p className="brand-sub">
+            {user.phone} | ₹{user.wallet} | 🎁 {user.trialsLeft} Trials
+            {user.shopName ? ` | 🏪 ${user.shopName}` : ""}
+            {user.activePlan ? ` | ✨ ${user.activePlan.name}` : ""}
+          </p>
+        </div>
+        <div className="top-actions">
+          <button type="button" className="btn-amber" onClick={() => goToTab("wallet")}>
+            + Add Money
+          </button>
+          <button type="button" className="btn-purple" onClick={() => goToTab("premium")}>
+            ✦ Premium
+          </button>
+          <button
+            type="button"
+            className="btn-red"
+            onClick={() => {
+              setLoginName(user.name || "");
+              setLoginPhone(user.phone || "");
+              setIsCustomerLoggedIn(false);
+            }}
+          >
+            Logout
+          </button>
+        </div>
+      </header>
+
+      <nav className="pill-nav">
+        <button
+          type="button"
+          className={tab === "home" || tab === "tools" ? "active" : ""}
+          onClick={() => goToTab("tools")}
+        >
+          🛠️ All Tools
+        </button>
+        <button
+          type="button"
+          className={tab === "idcard" ? "active" : ""}
+          onClick={() => goToTab("idcard")}
+        >
+          🪪 ID Card A4
+        </button>
+        <button
+          type="button"
+          className={tab === "shop" ? "active" : ""}
+          onClick={() => goToTab("shop")}
+        >
+          🏪 My Shop &amp; QR
+        </button>
+        <button
+          type="button"
+          className={tab === "wallet" ? "active" : ""}
+          onClick={() => goToTab("wallet")}
+        >
+          💳 My Wallet
+        </button>
+        <button
+          type="button"
+          className={tab === "premium" ? "active" : ""}
+          onClick={() => goToTab("premium")}
+        >
+          ✨ Premium Plans
+        </button>
+      </nav>
+
+      <main className="main-container">
+        {toast && (
+          <div className="toast-bar">
+            <span>{toast}</span>
+            <button type="button" onClick={() => setToast("")}>
+              ×
+            </button>
+          </div>
+        )}
+
+        {(tab === "home" || tab === "tools") && (
+          <ToolsSection
+            tab={tab}
+            settings={settings}
+            user={user}
+            search={search}
+            setSearch={setSearch}
+            category={category}
+            setCategory={setCategory}
+            filteredTools={filteredTools}
+            getPrice={getPrice}
+            onOpenTool={openTool}
+          />
+        )}
+
+        {tab === "idcard" && (
+          <IdCardA4Maker shopName={user.shopName || settings.shopName} />
+        )}
+
+        {tab === "shop" && (
+          <ShopDeskSection
+            user={user}
+            defaultShopName={settings.shopName}
+            defaultUpiId={activeUpiId}
+            orders={orders}
+            setOrders={setOrders}
+            onSaveShopProfile={handleSaveShopProfile}
+          />
+        )}
+
+        {tab === "wallet" && (
+          <WalletSection
+            user={user}
+            topupAmount={topupAmount}
+            setTopupAmount={setTopupAmount}
+            safeTopup={safeTopup}
+            activeUpiId={activeUpiId}
+            buildUpiUrl={buildUpiUrl}
+            walletUtr={walletUtr}
+            setWalletUtr={setWalletUtr}
+            walletLogs={walletLogs.filter((l) => l.phone === user.phone)}
+            onSubmitTopupRequest={handleSubmitTopupRequest}
+            onCopyUpi={handleCopyUpi}
+          />
+        )}
+
+        {tab === "premium" && (
+          <PremiumSection
+            plans={plans}
+            activePlan={user.activePlan}
+            activeUpiId={activeUpiId}
+            buildUpiUrl={buildUpiUrl}
+            onCopyUpi={handleCopyUpi}
+            onSubmitPlanRequest={handleSubmitPlanRequest}
+          />
+        )}
+      </main>
+
+      <ToolWorkbenchModal
+        activeTool={activeTool}
+        onClose={() => {
+          if (window.history.state?.afdToolId) {
+            window.history.back();
+          } else {
+            setActiveTool(null);
+          }
+        }}
+        onSubmit={handleGenerate}
+        panMode={panMode}
+        setPanMode={setPanMode}
+        files={files}
+        setFiles={setFiles}
+        setOutput={setOutput}
+        cropRatio={cropRatio}
+        setCropRatio={setCropRatio}
+        setCustomCrop={setCustomCrop}
+        width={width}
+        setWidth={setWidth}
+        height={height}
+        setHeight={setHeight}
+        quality={quality}
+        setQuality={setQuality}
+        passportOpts={passportOpts}
+        setPassportOpts={setPassportOpts}
+        compressOpts={compressOpts}
+        setCompressOpts={setCompressOpts}
+        payUsing={payUsing}
+        setPayUsing={setPayUsing}
+        setModalErr={setModalErr}
+        user={user}
+        getPrice={getPrice}
+        activeUpiId={activeUpiId}
+        buildUpiUrl={buildUpiUrl}
+        utrRef={utrRef}
+        setUtrRef={setUtrRef}
+        onCopyUpi={handleCopyUpi}
+        modalErr={modalErr}
+        busy={busy}
+        output={output}
+      />
+    </>
+  );
+}
