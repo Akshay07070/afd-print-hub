@@ -38,12 +38,20 @@ const isLoopbackHost = (urlStr) => {
   }
 };
 
+const buildWhatsAppLink = (targetDigits, message) => {
+  const qs = new URLSearchParams({ text: message }).toString();
+  const base = targetDigits
+    ? ["https://wa.me", targetDigits].join("/")
+    : "https://wa.me";
+  return `${base}?${qs}`;
+};
+
 const QUICK_STEPS = [
   {
     id: 1,
     tag: "STEP 1 • LINK & QR SHARE",
     title: "Share customer link or counter QR",
-    desc: "Mobile scan ke liye Shop & UPI Settings me apni live site URL (https://...) ya PC ka Wi-Fi IP (http://192.168.x.x:5173) save karein.",
+    desc: "Mobile scan ke liye live site URL (https://...) ya PC ka Wi-Fi IP (http://192.168.x.x:5173) save karein.",
   },
   {
     id: 2,
@@ -68,6 +76,7 @@ export default function ShopDeskSection({
   onSaveShopProfile,
 }) {
   const directInputRef = useRef(null);
+  const mobileUrlInputRef = useRef(null);
   const printedIdsRef = useRef(new Set());
 
   const [shopName, setShopName] = useState(
@@ -79,6 +88,10 @@ export default function ShopDeskSection({
   const [publicBaseUrl, setPublicBaseUrl] = useState(
     () => user.publicBaseUrl || localStorage.getItem("afd_v5_public_url") || ""
   );
+  const [quickUrlInput, setQuickUrlInput] = useState(
+    () => user.publicBaseUrl || localStorage.getItem("afd_v5_public_url") || ""
+  );
+  const [showQuickUrlBox, setShowQuickUrlBox] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
 
   const [activeStep, setActiveStep] = useState(2);
@@ -90,13 +103,14 @@ export default function ShopDeskSection({
   const [msg, setMsg] = useState("");
 
   useEffect(() => {
+    const savedUrl =
+      user.publicBaseUrl || localStorage.getItem("afd_v5_public_url") || "";
     setShopName(user.shopName || defaultShopName || "");
     setUpiId(user.upiId || defaultUpiId || "");
     setBwRate(user.bwRate || 2);
     setColorRate(user.colorRate || 10);
-    setPublicBaseUrl(
-      user.publicBaseUrl || localStorage.getItem("afd_v5_public_url") || ""
-    );
+    setPublicBaseUrl(savedUrl);
+    setQuickUrlInput(savedUrl);
   }, [
     user.phone,
     user.shopName,
@@ -180,9 +194,35 @@ export default function ShopDeskSection({
     `UPI / Wallet: ₹${upiTotal.toFixed(2)} (${upiCount} orders)`,
     `Total Kamai: ₹${grandTotal.toFixed(2)} (${todayOrders.length} orders)`,
   ].join("\n");
-  const ownerHisabWaUrl = `https://wa.me{ownerWaTarget}?text=${encodeURIComponent(
-    todaySummaryText
-  )}`;
+  const ownerHisabWaUrl = buildWhatsAppLink(ownerWaTarget, todaySummaryText);
+
+  const handleQuickSaveMobileUrl = (e) => {
+    e.preventDefault();
+    const raw = quickUrlInput.trim();
+    if (!raw) {
+      setMsg("Kripya apni live URL (https://...) ya PC Wi-Fi IP daalein.");
+      return;
+    }
+    const normalized = normalizeBaseUrl(raw);
+    if (isLoopbackHost(normalized)) {
+      setMsg(
+        "127.0.0.1 ya localhost mobile par nahi khulega. Live Vercel link (https://...) ya PC IP (192.168.x.x:5173) daalein."
+      );
+      return;
+    }
+    localStorage.setItem("afd_v5_public_url", normalized);
+    setPublicBaseUrl(normalized);
+    setQuickUrlInput(normalized);
+    setShowQuickUrlBox(false);
+    onSaveShopProfile({
+      shopName: activeShop,
+      upiId: activeUpi,
+      bwRate: safeBw,
+      colorRate: safeColor,
+      publicBaseUrl: normalized,
+    });
+    setMsg(`Mobile QR URL save ho gaya: ${normalized}`);
+  };
 
   const resolveOrderUrl = async (order) => {
     try {
@@ -330,9 +370,10 @@ export default function ShopDeskSection({
 
   const handlePrintPosterA4 = () => {
     if (usingLoopback) {
-      setShowSetup(true);
+      setShowQuickUrlBox(true);
+      setTimeout(() => mobileUrlInputRef.current?.focus(), 60);
       setMsg(
-        "QR me 127.0.0.1 / localhost laga hai — mobile par nahi khulega. Pehle 'Customer Base URL / Wi-Fi IP' (jaise http://192.168.1.5:5173 ya https://vercel.app) save karein."
+        "QR me 127.0.0.1 / localhost laga hai — upar yellow box me apni live URL ya PC IP save karein."
       );
       return;
     }
@@ -415,6 +456,7 @@ export default function ShopDeskSection({
       localStorage.removeItem("afd_v5_public_url");
     }
     setPublicBaseUrl(cleanBase);
+    setQuickUrlInput(cleanBase);
     onSaveShopProfile({
       shopName: activeShop,
       upiId: activeUpi,
@@ -423,6 +465,7 @@ export default function ShopDeskSection({
       publicBaseUrl: cleanBase,
     });
     setShowSetup(false);
+    setShowQuickUrlBox(false);
     setMsg("Dukan naam, UPI ID, rates aur mobile QR URL save ho gaye.");
   };
 
@@ -451,9 +494,7 @@ export default function ShopDeskSection({
       `*${activeShop}* par ${tokenPart} (${order.fileName}) *Print Ready* hai ✅\n` +
       `Payment: ${order.paymentLabel}\n` +
       `Kripya counter se collect kar lein.`;
-    const waUrl = `https://wa.me{customerWaTarget}?text=${encodeURIComponent(
-      readyText
-    )}`;
+    const waUrl = buildWhatsAppLink(customerWaTarget, readyText);
     window.open(waUrl, "_blank", "noopener,noreferrer");
   };
 
@@ -486,7 +527,6 @@ export default function ShopDeskSection({
         <QRCodeSVG id="desk-qr-svg" value={qrPrintUrl} size={260} includeMargin />
       </div>
 
-      {/* Warning when QR points to 127.0.0.1 / localhost */}
       {usingLoopback && (
         <section
           className="panel"
@@ -494,34 +534,68 @@ export default function ShopDeskSection({
             background: "#fffbeb",
             border: "1.5px solid #f59e0b",
             display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 12,
-            flexWrap: "wrap",
+            flexDirection: "column",
+            gap: 10,
           }}
         >
-          <div>
-            <strong style={{ color: "#92400e", fontSize: "0.88rem" }}>
-              ⚠️ QR abhi 127.0.0.1 / localhost par bana hai — customer ke phone me nahi khulega
-            </strong>
-            <p className="muted" style={{ fontSize: "0.78rem", marginTop: 2 }}>
-              Same Wi-Fi testing ke liye PC par{" "}
-              <code>npm run dev -- --host</code> chalayein aur neeche PC IP (jaise{" "}
-              <code>http://192.168.1.5:5173</code>) ya live domain (jaise{" "}
-              <code>https://vercel.app</code>) save karein.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn-amber"
-            onClick={() => setShowSetup(true)}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
           >
-            Set Mobile URL
-          </button>
+            <div>
+              <strong style={{ color: "#92400e", fontSize: "0.88rem" }}>
+                ⚠️ QR abhi 127.0.0.1 / localhost par bana hai — customer ke phone me nahi khulega
+              </strong>
+              <p className="muted" style={{ fontSize: "0.78rem", marginTop: 2 }}>
+                Same Wi-Fi testing ke liye PC par{" "}
+                <code>npm run dev -- --host</code> chalayein aur PC IP (jaise{" "}
+                <code>http://192.168.1.5:5173</code>) ya live domain (jaise{" "}
+                <code>https://vercel.app</code>) save karein.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-amber"
+              onClick={() => {
+                setShowQuickUrlBox((prev) => !prev);
+                setTimeout(() => mobileUrlInputRef.current?.focus(), 50);
+              }}
+            >
+              {showQuickUrlBox ? "Close" : "Set Mobile URL"}
+            </button>
+          </div>
+
+          {showQuickUrlBox && (
+            <form
+              onSubmit={handleQuickSaveMobileUrl}
+              style={{
+                display: "flex",
+                gap: 8,
+                flexWrap: "wrap",
+                alignItems: "center",
+              }}
+            >
+              <input
+                ref={mobileUrlInputRef}
+                type="text"
+                placeholder="https://vercel.app ya http://192.168.1.5:5173"
+                value={quickUrlInput}
+                onChange={(e) => setQuickUrlInput(e.target.value)}
+                style={{ flex: "1 1 260px", background: "#ffffff" }}
+              />
+              <button type="submit" className="sdesk-btn-primary">
+                Save URL
+              </button>
+            </form>
+          )}
         </section>
       )}
 
-      {/* Daily Cash vs UPI Hisab Strip */}
       <section
         style={{
           display: "grid",
@@ -586,7 +660,6 @@ export default function ShopDeskSection({
         </div>
       </section>
 
-      {/* Top Hero Card */}
       <section className="sdesk-hero">
         <div className="sdesk-head">
           <div className="sdesk-icon-box">🏪</div>
@@ -705,7 +778,6 @@ export default function ShopDeskSection({
         )}
       </section>
 
-      {/* Interactive Quick Start Strip */}
       <section className="sdesk-guide">
         <div className="sdesk-guide-qr">
           <QRCodeSVG value={qrPrintUrl} size={78} includeMargin />
@@ -738,7 +810,6 @@ export default function ShopDeskSection({
         </div>
       </section>
 
-      {/* Automation & Queue Controls Bar */}
       <section className="sdesk-controls">
         <div className="sdesk-ctrl-row">
           <label className="sdesk-toggle">
@@ -818,7 +889,6 @@ export default function ShopDeskSection({
         </div>
       )}
 
-      {/* Incoming Print Queue Table */}
       <section className="panel adm-table-card">
         <h2 className="adm-card-title">
           🖨️ Incoming Print Queue ({visibleOrders.length})
