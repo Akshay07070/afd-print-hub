@@ -10,10 +10,12 @@ const PDFJS_MODULE_URL =
 const PDFJS_WORKER_URL =
   "https://jsdelivr.net";
 
+const dynamicImport = new Function("u", "return import(u)");
+
 let pdfjsLoader = null;
 async function getPdfJs() {
   if (!pdfjsLoader) {
-    pdfjsLoader = import(/* @vite-ignore */ PDFJS_MODULE_URL).then((lib) => {
+    pdfjsLoader = dynamicImport(PDFJS_MODULE_URL).then((lib) => {
       lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
       return lib;
     });
