@@ -1769,3 +1769,143 @@ textarea:focus {
   color: #ffffff !important;
   border-color: transparent !important;
 }
+@media (max-width: 640px) {
+  html,
+  body {
+    background: #f1f5f9 !important;
+  }
+
+  /* Compact single-row mobile header; Add Money / Premium / Logout drawer me rahenge */
+  .topbar {
+    padding: 12px 14px !important;
+    gap: 0 !important;
+    border-bottom-left-radius: 16px !important;
+    border-bottom-right-radius: 16px !important;
+  }
+
+  .topbar .top-actions {
+    display: none !important;
+  }
+
+  .brand-title {
+    font-size: 1.02rem !important;
+    line-height: 1.2 !important;
+  }
+
+    .brand-sub {
+    font-size: 0.72rem !important;
+    opacity: 0.88 !important;
+    margin-top: 3px !important;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 1 !important;
+    line-clamp: 1 !important;
+    -webkit-box-orient: vertical !important;
+    overflow: hidden !important;
+  }
+
+
+  .mobile-menu-btn {
+    min-height: 40px !important;
+    padding: 8px 13px !important;
+    border-radius: 12px !important;
+    background: rgba(255, 255, 255, 0.16) !important;
+    border: 1px solid rgba(255, 255, 255, 0.28) !important;
+    font-size: 0.8rem !important;
+    font-weight: 700 !important;
+  }
+
+  /* Smooth slide-in mobile drawer */
+  .mobile-drawer-backdrop {
+    backdrop-filter: blur(4px) !important;
+    -webkit-backdrop-filter: blur(4px) !important;
+  }
+
+  .mobile-drawer {
+    border-top-left-radius: 20px !important;
+    border-bottom-left-radius: 20px !important;
+    padding: 20px 14px calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+    gap: 9px !important;
+  }
+
+  .mobile-drawer button {
+    min-height: 46px !important;
+    padding: 12px 14px !important;
+    font-size: 0.9rem !important;
+    display: flex !important;
+    align-items: center !important;
+  }
+
+  /* Balanced mobile cards & spacing */
+  .main-container {
+    padding: 12px 12px calc(28px + env(safe-area-inset-bottom, 0px)) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+  }
+
+  .panel,
+  .sdesk-hero,
+  .sdesk-guide,
+  .sdesk-controls,
+  .adm-table-card,
+  .adm-settings-card,
+  .auth-card {
+    padding: 15px 14px !important;
+    border-radius: 16px !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
+  }
+
+  /* Thumb-friendly inputs & buttons (prevents iOS auto-zoom) */
+  button,
+  .upi-link {
+    min-height: 44px !important;
+  }
+
+  input[type="text"],
+  input[type="tel"],
+  input[type="number"],
+  input[type="password"],
+  input[type="search"],
+  select,
+  textarea {
+    min-height: 44px !important;
+    font-size: 16px !important;
+    border-radius: 12px !important;
+    padding: 10px 12px !important;
+  }
+
+  /* Clean mobile QR print & login screen framing */
+  .auth-screen {
+    min-height: 100dvh !important;
+    padding: 18px 14px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  .auth-card {
+    width: 100% !important;
+    max-width: 420px !important;
+    padding: 22px 18px !important;
+    border-radius: 20px !important;
+  }
+
+  .qrp-dropzone {
+    min-height: 96px !important;
+    padding: 18px 12px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    text-align: center !important;
+    gap: 4px !important;
+  }
+
+  /* Floating bottom toast above safe area */
+  .toast-bar {
+    border-radius: 14px !important;
+    padding: 12px 14px !important;
+    font-size: 0.82rem !important;
+    line-height: 1.35 !important;
+  }
+}
