@@ -127,26 +127,54 @@ select:focus {
 
 /* Navigation Pills */
 .pill-nav {
-  max-width: 1120px;
-  margin: 16px auto 0;
-  padding: 0 16px;
-  display: flex;
-  justify-content: flex-start;
-  gap: 8px;
-  overflow-x: auto;
+  width: 100% !important;
+  max-width: 100% !important;
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+  padding: 8px 10px !important;
+  margin: 0 !important;
+  overflow: visible !important;
+  box-sizing: border-box !important;
 }
 
 .pill-nav button {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: #334155;
-  padding: 8px 15px;
-  border-radius: 10px;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease;
+  width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 8px 6px !important;
+  font-size: 0.74rem !important;
+  line-height: 1.2 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  box-sizing: border-box !important;
+}
+
+.pill-nav button:last-child:nth-child(odd) {
+  grid-column: 1 / -1 !important;
+}
+
+@media (min-width: 641px) {
+  .pill-nav {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+    padding: 10px 18px !important;
+  }
+
+  .pill-nav button {
+    width: auto !important;
+    flex: 0 0 auto !important;
+    padding: 8px 14px !important;
+    font-size: 0.84rem !important;
+  }
 }
 
 .pill-nav button:hover {
