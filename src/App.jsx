@@ -28,12 +28,21 @@ import PremiumSection from "./components/PremiumSection";
 import ToolWorkbenchModal from "./components/ToolWorkbenchModal";
 import "./App.css";
 
+const NAV_ITEMS = [
+  { id: "tools", label: "🛠️ All Tools" },
+  { id: "idcard", label: "🪪 ID Card A4" },
+  { id: "shop", label: "🏪 My Shop & QR" },
+  { id: "wallet", label: "💳 My Wallet" },
+  { id: "premium", label: "✨ Premium Plans" },
+];
+
 export default function App() {
   const isAdmin = window.location.pathname.startsWith("/admin");
   const isQrPrint = window.location.pathname.startsWith("/qr-print");
   const isDisplay = window.location.pathname.startsWith("/display");
 
   const [tab, setTab] = useState("home");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
   const [user, setUser] = useState(() => ({
@@ -99,6 +108,7 @@ export default function App() {
   const [output, setOutput] = useState(null);
 
   const goToTab = (nextTab) => {
+    setMenuOpen(false);
     setTab((prev) => {
       if (prev === nextTab) return prev;
       window.history.pushState(
@@ -123,6 +133,7 @@ export default function App() {
 
     const handlePopState = (e) => {
       const state = e.state;
+      setMenuOpen(false);
       if (state && validTabs.includes(state.afdTab)) {
         setTab(state.afdTab);
         if (!state.afdToolId) setActiveTool(null);
@@ -279,6 +290,7 @@ export default function App() {
 
   const openTool = (tool) => {
     const toolPrice = getPrice(tool.price, tool.discount);
+    setMenuOpen(false);
     setActiveTool(tool);
     setFiles([]);
     setOutput(null);
@@ -692,9 +704,6 @@ export default function App() {
             pushCloudPrintOrder(fullOrder, rawFile).catch(() => {});
           }
         }}
-        onOpenPremium={() => {
-          window.location.href = "/#premium";
-        }}
       />
     );
   }
@@ -755,18 +764,33 @@ export default function App() {
   });
 
   const safeTopup = Math.max(10, Number(topupAmount) || 10);
+  const isNavActive = (itemId) =>
+    itemId === "tools" ? tab === "home" || tab === "tools" : tab === itemId;
 
   return (
     <>
       <header className="topbar">
-        <div>
-          <h1 className="brand-title">{settings.shopName}</h1>
-          <p className="brand-sub">
-            {user.phone} | ₹{user.wallet} | 🎁 {user.trialsLeft} Trials
-            {user.shopName ? ` | 🏪 ${user.shopName}` : ""}
-            {user.activePlan ? ` | ✨ ${user.activePlan.name}` : ""}
-          </p>
+        <div className="topbar-row">
+          <div className="topbar-brand">
+            <h1 className="brand-title">{settings.shopName}</h1>
+            <p className="brand-sub">
+              {user.phone} | ₹{user.wallet} | 🎁 {user.trialsLeft} Trials
+              {user.shopName ? ` | 🏪 ${user.shopName}` : ""}
+              {user.activePlan ? ` | ✨ ${user.activePlan.name}` : ""}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            aria-expanded={menuOpen}
+            aria-label="Toggle navigation menu"
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            {menuOpen ? "✕ Close" : "☰ Menu"}
+          </button>
         </div>
+
         <div className="top-actions">
           <button type="button" className="btn-amber" onClick={() => goToTab("wallet")}>
             + Add Money
@@ -778,6 +802,7 @@ export default function App() {
             type="button"
             className="btn-red"
             onClick={() => {
+              setMenuOpen(false);
               setLoginName(user.name || "");
               setLoginPhone(user.phone || "");
               setIsCustomerLoggedIn(false);
@@ -788,42 +813,57 @@ export default function App() {
         </div>
       </header>
 
-      <nav className="pill-nav">
-        <button
-          type="button"
-          className={tab === "home" || tab === "tools" ? "active" : ""}
-          onClick={() => goToTab("tools")}
-        >
-          🛠️ All Tools
-        </button>
-        <button
-          type="button"
-          className={tab === "idcard" ? "active" : ""}
-          onClick={() => goToTab("idcard")}
-        >
-          🪪 ID Card A4
-        </button>
-        <button
-          type="button"
-          className={tab === "shop" ? "active" : ""}
-          onClick={() => goToTab("shop")}
-        >
-          🏪 My Shop &amp; QR
-        </button>
-        <button
-          type="button"
-          className={tab === "wallet" ? "active" : ""}
-          onClick={() => goToTab("wallet")}
-        >
-          💳 My Wallet
-        </button>
-        <button
-          type="button"
-          className={tab === "premium" ? "active" : ""}
-          onClick={() => goToTab("premium")}
-        >
-          ✨ Premium Plans
-        </button>
+      {menuOpen && (
+        <div className="mobile-drawer-backdrop" onClick={() => setMenuOpen(false)}>
+          <nav
+            className="mobile-drawer"
+            aria-label="Mobile menu"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {NAV_ITEMS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={isNavActive(item.id) ? "active" : ""}
+                onClick={() => goToTab(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+            <div className="mobile-drawer-divider" />
+            <button type="button" className="btn-amber" onClick={() => goToTab("wallet")}>
+              + Add Money (₹{user.wallet})
+            </button>
+            <button type="button" className="btn-purple" onClick={() => goToTab("premium")}>
+              ✦ Premium Plans
+            </button>
+            <button
+              type="button"
+              className="btn-red"
+              onClick={() => {
+                setMenuOpen(false);
+                setLoginName(user.name || "");
+                setLoginPhone(user.phone || "");
+                setIsCustomerLoggedIn(false);
+              }}
+            >
+              Logout
+            </button>
+          </nav>
+        </div>
+      )}
+
+      <nav className="desktop-pill-nav" aria-label="Primary navigation">
+        {NAV_ITEMS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={isNavActive(item.id) ? "active" : ""}
+            onClick={() => goToTab(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
       </nav>
 
       <main className="main-container">
