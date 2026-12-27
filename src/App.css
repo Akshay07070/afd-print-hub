@@ -1491,3 +1491,281 @@ iframe {
     border-radius: 14px !important;
   }
 }
+:root {
+  --pro-bg: #f4f7f9;
+  --pro-surface: #ffffff;
+  --pro-surface-soft: #f8fafc;
+  --pro-ink: #0f172a;
+  --pro-muted: #475569;
+  --pro-subtle: #64748b;
+  --pro-border: #e2e8f0;
+  --pro-border-strong: #cbd5e1;
+  --pro-brand-deep: #042a34;
+  --pro-brand: #0f766e;
+  --pro-brand-hover: #0d625b;
+  --pro-brand-tint: #f0fdfa;
+  --pro-accent: #4338ca;
+  --pro-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.04);
+  --pro-shadow-md: 0 10px 28px rgba(15, 23, 42, 0.08);
+  --pro-shadow-lg: 0 20px 44px rgba(15, 23, 42, 0.14);
+}
+
+html,
+body {
+  background:
+    radial-gradient(circle at 12% 0%, rgba(15, 118, 110, 0.07), transparent 36%),
+    radial-gradient(circle at 88% 4%, rgba(67, 56, 202, 0.05), transparent 32%),
+    var(--pro-bg) !important;
+  color: var(--pro-ink) !important;
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.topbar {
+  background: linear-gradient(125deg, #042a34 0%, #074652 55%, #0f766e 100%) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 8px 26px rgba(4, 42, 52, 0.22) !important;
+  color: #ffffff !important;
+}
+
+.brand-title {
+  color: #ffffff !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.02em !important;
+}
+
+.brand-sub {
+  color: rgba(226, 232, 240, 0.9) !important;
+  font-weight: 500 !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+.main-container {
+  max-width: 1160px !important;
+  margin: 0 auto !important;
+  padding: 18px 16px 36px !important;
+}
+
+.panel,
+.sdesk-hero,
+.sdesk-guide,
+.sdesk-controls,
+.adm-table-card,
+.adm-settings-card,
+.auth-card {
+  background: var(--pro-surface) !important;
+  border: 1px solid var(--pro-border) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--pro-shadow-sm) !important;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.18s ease !important;
+}
+
+.panel h2,
+.sdesk-hero h2,
+.adm-card-title {
+  color: var(--pro-ink) !important;
+  letter-spacing: -0.015em !important;
+  font-weight: 800 !important;
+}
+
+.muted {
+  color: var(--pro-subtle) !important;
+}
+
+/* Crisp SaaS Buttons */
+button,
+.upi-link {
+  font-family: inherit !important;
+  letter-spacing: -0.005em;
+  transition: transform 0.14s ease, box-shadow 0.18s ease, background-color 0.18s ease, border-color 0.18s ease !important;
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn-dark,
+.sdesk-btn-primary,
+.qrp-submit-btn,
+.auth-submit-btn {
+  background: linear-gradient(135deg, #063946 0%, #0f766e 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 10px !important;
+  font-weight: 700 !important;
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.22) !important;
+}
+
+.btn-dark:hover:not(:disabled),
+.sdesk-btn-primary:hover:not(:disabled),
+.qrp-submit-btn:hover:not(:disabled),
+.auth-submit-btn:hover:not(:disabled) {
+  box-shadow: 0 8px 20px rgba(15, 118, 110, 0.3) !important;
+  filter: brightness(1.04);
+}
+
+.btn-amber {
+  background: #f59e0b !important;
+  color: #0f172a !important;
+  border: none !important;
+  border-radius: 10px !important;
+  font-weight: 700 !important;
+}
+
+.btn-purple {
+  background: #4f46e5 !important;
+  color: #ffffff !important;
+  border: none !important;
+  border-radius: 10px !important;
+  font-weight: 700 !important;
+}
+
+.btn-red {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  border: none !important;
+  border-radius: 10px !important;
+  font-weight: 700 !important;
+}
+
+.pay-copy-btn,
+.sdesk-btn-light {
+  background: #ffffff !important;
+  color: var(--pro-ink) !important;
+  border: 1px solid var(--pro-border-strong) !important;
+  border-radius: 10px !important;
+  font-weight: 600 !important;
+}
+
+.pay-copy-btn:hover,
+.sdesk-btn-light:hover {
+  background: var(--pro-surface-soft) !important;
+  border-color: #94a3b8 !important;
+}
+
+/* Tool Cards Hover Elevation */
+[class*="tool-card"] {
+  background: #ffffff !important;
+  border: 1px solid var(--pro-border) !important;
+  border-radius: 15px !important;
+  box-shadow: var(--pro-shadow-sm) !important;
+  transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+}
+
+[class*="tool-card"]:hover {
+  transform: translateY(-2px);
+  border-color: #99f6e4 !important;
+  box-shadow: var(--pro-shadow-md) !important;
+}
+
+/* Inputs, Selects & Focus Rings */
+input[type="text"],
+input[type="tel"],
+input[type="number"],
+input[type="password"],
+input[type="search"],
+select,
+textarea {
+  background: #f8fafc !important;
+  color: var(--pro-ink) !important;
+  border: 1px solid var(--pro-border-strong) !important;
+  border-radius: 10px !important;
+  padding: 10px 12px !important;
+  outline: none !important;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease !important;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  background: #ffffff !important;
+  border-color: var(--pro-brand) !important;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14) !important;
+}
+
+/* Upload Dropzones */
+.qrp-dropzone {
+  border: 1.5px dashed #94a3b8 !important;
+  border-radius: 14px !important;
+  background: #f8fafc !important;
+  transition: border-color 0.18s ease, background-color 0.18s ease !important;
+}
+
+.qrp-dropzone:hover {
+  border-color: var(--pro-brand) !important;
+  background: var(--pro-brand-tint) !important;
+}
+
+/* Tables */
+.adm-table {
+  border-collapse: separate !important;
+  border-spacing: 0 !important;
+  width: 100%;
+}
+
+.adm-table thead th {
+  background: #f1f5f9 !important;
+  color: #334155 !important;
+  font-size: 0.72rem !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.05em !important;
+  text-transform: uppercase !important;
+  padding: 11px 12px !important;
+  border-bottom: 1px solid var(--pro-border-strong) !important;
+}
+
+.adm-table tbody td {
+  padding: 12px !important;
+  border-bottom: 1px solid var(--pro-border) !important;
+  font-size: 0.84rem !important;
+  vertical-align: middle !important;
+}
+
+.adm-table tbody tr:hover td {
+  background: #f8fafc !important;
+}
+
+/* Toast Notification */
+.toast-bar {
+  background: #0f172a !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 12px !important;
+  padding: 11px 14px !important;
+  box-shadow: var(--pro-shadow-md) !important;
+}
+
+/* Desktop Floating Segmented Nav */
+@media (min-width: 641px) {
+  .desktop-pill-nav {
+    background: rgba(255, 255, 255, 0.92) !important;
+    backdrop-filter: blur(10px) !important;
+    border: 1px solid var(--pro-border) !important;
+    box-shadow: var(--pro-shadow-sm) !important;
+  }
+
+  .desktop-pill-nav button.active {
+    background: linear-gradient(135deg, #063946 0%, #0f766e 100%) !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 12px rgba(15, 118, 110, 0.24) !important;
+  }
+}
+
+/* Mobile Drawer Polish */
+.mobile-drawer {
+  background: #ffffff !important;
+  border-left: 1px solid var(--pro-border) !important;
+  box-shadow: var(--pro-shadow-lg) !important;
+}
+
+.mobile-drawer button {
+  border-radius: 11px !important;
+  font-weight: 600 !important;
+}
+
+.mobile-drawer button.active {
+  background: linear-gradient(135deg, #063946 0%, #0f766e 100%) !important;
+  color: #ffffff !important;
+  border-color: transparent !important;
+}
