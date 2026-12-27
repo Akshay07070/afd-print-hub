@@ -309,7 +309,9 @@ export default function App() {
       return;
     }
 
-    const existing = managedUsers.find((u) => u.phone === cleanPhone);
+    const existing = managedUsers.find(
+      (u) => String(u.phone || "").replace(/\D/g, "") === cleanPhone
+    );
     if (!existing) {
       setLoginError("Ye number registered nahi hai. Upar Register tab par click karein.");
       return;
@@ -358,7 +360,9 @@ export default function App() {
       return;
     }
 
-    const already = managedUsers.find((u) => u.phone === cleanPhone);
+    const already = managedUsers.find(
+      (u) => String(u.phone || "").replace(/\D/g, "") === cleanPhone
+    );
     if (already) {
       setLoginError("Ye mobile number pehle se registered hai. Login tab use karein.");
       return;
@@ -395,6 +399,27 @@ export default function App() {
     setIsCustomerLoggedIn(true);
     goToTab("home");
     setToast(`Account ban gaya! Welcome, ${cleanName} (2 Free Trials mile).`);
+  }
+
+  function handleResetPassword({ phone, newPassword }) {
+    const cleanPhone = String(phone || "").replace(/\D/g, "");
+    const exists = managedUsers.some(
+      (u) => String(u.phone || "").replace(/\D/g, "") === cleanPhone
+    );
+    if (!exists) {
+      setLoginError("Ye mobile number registered nahi hai.");
+      return false;
+    }
+    setManagedUsers((prev) =>
+      prev.map((u) =>
+        String(u.phone || "").replace(/\D/g, "") === cleanPhone
+          ? { ...u, password: newPassword }
+          : u
+      )
+    );
+    setLoginError("");
+    setToast("Password update ho gaya. Ab naye password se login karein.");
+    return true;
   }
 
   async function handleGenerate(e) {
@@ -711,10 +736,7 @@ export default function App() {
         setLoginError={setLoginError}
         onLogin={handleCustomerLogin}
         onRegister={handleCustomerRegister}
-        onDemoLogin={() => {
-          setUser(CONFIG.defaultUser);
-          setIsCustomerLoggedIn(true);
-        }}
+        onResetPassword={handleResetPassword}
       />
     );
   }
