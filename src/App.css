@@ -1039,3 +1039,160 @@ select:focus {
   align-items: center;
   gap: 8px;
 }
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-x: clip;
+}
+
+img,
+svg,
+canvas,
+video,
+iframe {
+  max-width: 100%;
+}
+
+.topbar {
+  width: 100%;
+  max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.topbar > div:first-child {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.brand-title,
+.brand-sub {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.pill-nav {
+  width: 100%;
+  max-width: 100%;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.pill-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.pill-nav button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.main-container {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 12px;
+  overflow-x: clip;
+}
+
+.panel,
+.sdesk-hero,
+.sdesk-guide,
+.sdesk-controls,
+.adm-table-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.adm-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    padding: 12px;
+  }
+
+  .brand-title {
+    font-size: 1.05rem;
+    line-height: 1.25;
+  }
+
+  .brand-sub {
+    font-size: 0.72rem;
+    line-height: 1.35;
+  }
+
+  .top-actions {
+    width: 100%;
+  }
+
+  .top-actions button {
+    flex: 1 1 auto;
+    padding: 7px 10px;
+    font-size: 0.76rem;
+    white-space: nowrap;
+  }
+
+  .pill-nav button {
+    padding: 8px 12px;
+    font-size: 0.78rem;
+  }
+
+  .main-container {
+    padding: 10px;
+  }
+
+  .two-col,
+  .qrp-two,
+  .sdesk-setup-grid,
+  .adm-settings-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .inline-row,
+  .sdesk-actions,
+  .sdesk-ctrl-row {
+    flex-wrap: wrap;
+  }
+
+  input,
+  select,
+  textarea {
+    max-width: 100%;
+    font-size: 16px;
+  }
+}
