@@ -9,6 +9,10 @@ const ADMIN_TABS = [
   { id: "settings", label: "⚙️ Shop & License" },
 ];
 
+const ADMIN_PIN_STORAGE_KEY = "afd_v5_admin_pin";
+const ADMIN_AUTH_SESSION_KEY = "afd_v5_admin_unlocked";
+const DEFAULT_ADMIN_PIN = String(import.meta.env.VITE_ADMIN_PIN || "1234").trim();
+
 export default function AdminPanel({
   settings,
   setSettings,
@@ -29,10 +33,96 @@ export default function AdminPanel({
   onApprovePlan,
   onRejectPlan,
 }) {
+  const [adminPin, setAdminPin] = useState(
+    () => localStorage.getItem(ADMIN_PIN_STORAGE_KEY) || DEFAULT_ADMIN_PIN
+  );
+  const [isUnlocked, setIsUnlocked] = useState(
+    () => sessionStorage.getItem(ADMIN_AUTH_SESSION_KEY) === "1"
+  );
+  const [pinInput, setPinInput] = useState("");
+  const [showPin, setShowPin] = useState(false);
+  const [pinError, setPinError] = useState("");
+  const [newPinDraft, setNewPinDraft] = useState("");
+
   const [section, setSection] = useState("users");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [userQuery, setUserQuery] = useState("");
   const [toast, setToast] = useState("");
+
+  const handleUnlock = (e) => {
+    e.preventDefault();
+    const entered = pinInput.trim();
+    if (!entered) {
+      setPinError("Kripya Admin PIN ya Password daalein.");
+      return;
+    }
+    if (entered !== adminPin) {
+      setPinError("Galat Admin PIN / Password hai. Dobara try karein.");
+      return;
+    }
+    sessionStorage.setItem(ADMIN_AUTH_SESSION_KEY, "1");
+    setIsUnlocked(true);
+    setPinInput("");
+    setPinError("");
+  };
+
+  const handleLockAdmin = () => {
+    sessionStorage.removeItem(ADMIN_AUTH_SESSION_KEY);
+    setIsUnlocked(false);
+    setPinInput("");
+    setPinError("");
+  };
+
+  if (!isUnlocked) {
+    return (
+      <div className="auth-screen">
+        <form className="auth-card" onSubmit={handleUnlock}>
+          <div className="auth-badge">🔒 ADMIN PROTECTED</div>
+          <h2>{settings?.shopName || "AFD Cyber Cafe & Print Hub"}</h2>
+          <p className="muted">
+            Admin Console kholne ke liye apna PIN ya Password daalein.
+          </p>
+
+          <label className="mt-8">
+            Admin PIN / Password
+            <div className="password-field">
+              <input
+                type={showPin ? "text" : "password"}
+                placeholder="PIN / Password daalein"
+                value={pinInput}
+                onChange={(e) => {
+                  setPinInput(e.target.value);
+                  setPinError("");
+                }}
+                autoFocus
+              />
+              <button
+                type="button"
+                className="eye-btn"
+                onClick={() => setShowPin((v) => !v)}
+              >
+                {showPin ? "Hide" : "Show"}
+              </button>
+            </div>
+          </label>
+
+          {pinError && <p className="error-text">{pinError}</p>}
+
+          <button type="submit" className="auth-submit-btn mt-8">
+            Unlock Admin Panel
+          </button>
+
+          <a
+            href="/"
+            className="pay-copy-btn mt-8"
+            style={{ width: "100%", textDecoration: "none" }}
+          >
+            ← Back to Customer Portal
+          </a>
+        </form>
+      </div>
+    );
+  }
 
   const pendingTopups = topupRequests.filter(
     (r) => r.status === "Pending Verification"
@@ -115,6 +205,18 @@ export default function AdminPanel({
   const handleSaveSettings = (e) => {
     e.preventDefault();
     setSettings({ ...draftSettings });
+    const nextPin = newPinDraft.trim();
+    if (nextPin) {
+      if (nextPin.length < 4) {
+        setToast("Naya Admin PIN kam se kam 4 characters ka rakhein.");
+        return;
+      }
+      localStorage.setItem(ADMIN_PIN_STORAGE_KEY, nextPin);
+      setAdminPin(nextPin);
+      setNewPinDraft("");
+      setToast("Shop settings aur naya Admin PIN save ho gaye.");
+      return;
+    }
     setToast("Shop & License settings save ho gayi.");
   };
 
@@ -417,17 +519,13 @@ export default function AdminPanel({
             >
               ↻ Refresh
             </button>
-            <a
-              href="/"
+            <button
+              type="button"
               className="btn-red"
-              style={{
-                textDecoration: "none",
-                display: "inline-flex",
-                alignItems: "center",
-              }}
+              onClick={handleLockAdmin}
             >
-              Logout
-            </a>
+              🔒 Lock / Logout
+            </button>
           </div>
         </header>
 
@@ -926,6 +1024,15 @@ export default function AdminPanel({
                   onChange={(e) =>
                     setDraftSettings((p) => ({ ...p, upiId: e.target.value }))
                   }
+                />
+              </label>
+              <label>
+                Change Admin PIN / Password (min 4 chars)
+                <input
+                  type="password"
+                  placeholder="Khali chhodein agar badalna nahi hai"
+                  value={newPinDraft}
+                  onChange={(e) => setNewPinDraft(e.target.value)}
                 />
               </label>
             </div>
