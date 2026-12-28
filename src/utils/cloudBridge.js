@@ -3,9 +3,8 @@
   .replace(/\/+$/, "");
 const API_KEY = String(import.meta.env.VITE_FIREBASE_API_KEY || "").trim();
 
-const SIGN_IN_ENDPOINT =
-  "https://googleapis.com";
-const REFRESH_ENDPOINT = "https://googleapis.com";
+const SIGN_IN_ENDPOINT = "https://" + "identitytoolkit.googleapis.com/v1/accounts:signInWithPassword";
+const REFRESH_ENDPOINT = "https://" + "securetoken.googleapis.com/v1/token";
 
 const AUTH_SESSION_KEY = "afd_v5_fb_auth";
 const MAX_INLINE_FILE_BYTES = 6 * 1024 * 1024;
