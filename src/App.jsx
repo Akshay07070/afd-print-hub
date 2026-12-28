@@ -850,6 +850,7 @@ export default function App() {
     );
   }
 
+  const enabledToolsCount = tools.filter((t) => t.enabled !== false).length;
   const filteredTools = tools.filter((t) => {
     if (t.enabled === false) return false;
     const catMatch = category === "all" || t.category === category;
@@ -866,9 +867,16 @@ export default function App() {
   const safeTopup = Math.max(10, Number(topupAmount) || 10);
   const isNavActive = (itemId) =>
     itemId === "tools" ? tab === "home" || tab === "tools" : tab === itemId;
+  const isToolsView = tab === "home" || tab === "tools";
 
   return (
-    <>
+    <div
+      style={{
+        minHeight: "100dvh",
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
       <header className="topbar">
         <div className="topbar-row">
           <div className="topbar-brand">
@@ -985,7 +993,7 @@ export default function App() {
         ))}
       </nav>
 
-      <main className="main-container">
+      <main className="main-container" style={{ flex: "1 0 auto" }}>
         {toast && (
           <div className="toast-bar">
             <span>{toast}</span>
@@ -995,7 +1003,111 @@ export default function App() {
           </div>
         )}
 
-        {(tab === "home" || tab === "tools") && (
+        {isToolsView && (
+          <section
+            style={{
+              background:
+                "linear-gradient(125deg, #03252e 0%, #06414d 55%, #0f766e 100%)",
+              color: "#ffffff",
+              borderRadius: 18,
+              padding: "20px 22px",
+              boxShadow: "0 12px 28px rgba(3, 37, 46, 0.16)",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 16,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                maxWidth: 580,
+                minWidth: 0,
+              }}
+            >
+              <span
+                style={{
+                  width: "fit-content",
+                  padding: "3px 10px",
+                  borderRadius: 999,
+                  background: "rgba(94, 234, 212, 0.16)",
+                  border: "1px solid rgba(94, 234, 212, 0.34)",
+                  color: "#5eead4",
+                  fontSize: "0.68rem",
+                  fontWeight: 800,
+                  letterSpacing: "0.08em",
+                }}
+              >
+                {enabledToolsCount} READY UTILITIES • INSTANT PRINT DESK
+              </span>
+              <h2
+                style={{
+                  fontSize: "clamp(1.18rem, 2.4vw, 1.5rem)",
+                  fontWeight: 800,
+                  lineHeight: 1.25,
+                  letterSpacing: "-0.02em",
+                  color: "#ffffff",
+                }}
+              >
+                Namaste {user.name || "Partner"}, aaj kya print ya resize karna hai?
+              </h2>
+              <p
+                style={{
+                  fontSize: "0.82rem",
+                  lineHeight: 1.5,
+                  color: "rgba(226, 232, 240, 0.86)",
+                }}
+              >
+                Passport photo sheets, A4 ID card layouts, PDF tools, aur counter QR print queue sab ek hi workspace me ready hain.
+              </p>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => goToTab("idcard")}
+                style={{
+                  border: "none",
+                  borderRadius: 11,
+                  padding: "10px 15px",
+                  background: "#ffffff",
+                  color: "#042a34",
+                  fontSize: "0.82rem",
+                  fontWeight: 800,
+                }}
+              >
+                🪪 ID Card A4
+              </button>
+              <button
+                type="button"
+                onClick={() => goToTab("shop")}
+                style={{
+                  border: "1px solid rgba(255, 255, 255, 0.32)",
+                  borderRadius: 11,
+                  padding: "10px 15px",
+                  background: "rgba(255, 255, 255, 0.14)",
+                  color: "#ffffff",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                }}
+              >
+                🏪 Open QR Desk
+              </button>
+            </div>
+          </section>
+        )}
+
+        {isToolsView && (
           <ToolsSection
             tab={tab}
             settings={settings}
@@ -1054,41 +1166,42 @@ export default function App() {
         )}
       </main>
 
-            <footer
+      <footer
         style={{
           width: "100%",
-          maxWidth: 1180,
-          margin: "8px auto 28px",
-          padding: "0 20px",
+          marginTop: "auto",
+          background:
+            "linear-gradient(135deg, #03252e 0%, #06414d 60%, #0f766e 100%)",
+          color: "#e2e8f0",
+          borderTop: "1px solid rgba(255, 255, 255, 0.14)",
+          padding: "28px 20px 20px",
         }}
       >
         <div
           style={{
-            background: "linear-gradient(135deg, #03252e 0%, #06414d 60%, #0f766e 100%)",
-            color: "#e2e8f0",
-            borderRadius: 18,
-            padding: "22px 20px 16px",
-            boxShadow: "0 10px 28px rgba(3, 37, 46, 0.16)",
+            width: "100%",
+            maxWidth: 1140,
+            margin: "0 auto",
             display: "flex",
             flexDirection: "column",
-            gap: 16,
+            gap: 18,
           }}
         >
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-              gap: 18,
+              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+              gap: 20,
               alignItems: "start",
             }}
           >
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
               <span
                 style={{
                   width: "fit-content",
                   padding: "3px 10px",
                   borderRadius: 999,
-                  background: "rgba(94, 234, 212, 0.14)",
+                  background: "rgba(94, 234, 212, 0.15)",
                   border: "1px solid rgba(94, 234, 212, 0.3)",
                   color: "#5eead4",
                   fontSize: "0.66rem",
@@ -1100,7 +1213,7 @@ export default function App() {
               </span>
               <strong
                 style={{
-                  fontSize: "1.05rem",
+                  fontSize: "1.08rem",
                   fontWeight: 800,
                   color: "#ffffff",
                   letterSpacing: "-0.015em",
@@ -1110,17 +1223,16 @@ export default function App() {
               </strong>
               <p
                 style={{
-                  margin: 0,
-                  fontSize: "0.78rem",
-                  lineHeight: 1.5,
+                  fontSize: "0.79rem",
+                  lineHeight: 1.55,
                   color: "rgba(226, 232, 240, 0.82)",
                 }}
               >
-                Fast passport photo, ID card A4 layout, PDF utilities, aur QR counter print queue.
+                Passport photo sheets, ID card A4 print layout, PDF utilities, aur QR counter print queue.
               </p>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
               <span
                 style={{
                   fontSize: "0.7rem",
@@ -1130,7 +1242,7 @@ export default function App() {
                   textTransform: "uppercase",
                 }}
               >
-                Quick Links
+                Quick Navigation
               </span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                 {NAV_ITEMS.map((item) => (
@@ -1143,13 +1255,12 @@ export default function App() {
                     }}
                     style={{
                       border: "1px solid rgba(255, 255, 255, 0.18)",
-                      background: "rgba(255, 255, 255, 0.08)",
+                      background: "rgba(255, 255, 255, 0.09)",
                       color: "#f8fafc",
                       borderRadius: 999,
-                      padding: "5px 11px",
-                      fontSize: "0.73rem",
+                      padding: "6px 12px",
+                      fontSize: "0.74rem",
                       fontWeight: 600,
-                      cursor: "pointer",
                     }}
                   >
                     {item.label}
@@ -1158,7 +1269,7 @@ export default function App() {
               </div>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
               <span
                 style={{
                   fontSize: "0.7rem",
@@ -1172,9 +1283,8 @@ export default function App() {
               </span>
               <p
                 style={{
-                  margin: 0,
-                  fontSize: "0.77rem",
-                  lineHeight: 1.5,
+                  fontSize: "0.78rem",
+                  lineHeight: 1.55,
                   color: "rgba(226, 232, 240, 0.84)",
                 }}
               >
@@ -1182,7 +1292,7 @@ export default function App() {
               </p>
               <span
                 style={{
-                  fontSize: "0.72rem",
+                  fontSize: "0.73rem",
                   color: "#5eead4",
                   fontWeight: 700,
                 }}
@@ -1194,28 +1304,33 @@ export default function App() {
 
           <div
             style={{
-              paddingTop: 12,
+              paddingTop: 14,
               borderTop: "1px solid rgba(255, 255, 255, 0.14)",
               display: "flex",
               flexWrap: "wrap",
               alignItems: "center",
               justifyContent: "space-between",
-              gap: 8,
-              fontSize: "0.71rem",
+              gap: 10,
+              fontSize: "0.72rem",
               lineHeight: 1.45,
-              color: "rgba(203, 213, 225, 0.88)",
+              color: "rgba(203, 213, 225, 0.9)",
             }}
           >
             <span>
               <strong>Disclaimer:</strong> Ye ek private utility aur print portal hai; kisi sarkari vibhag, UIDAI, NSDL, ya bank/UPI brand se juda nahi hai. Upload ki gayi files ki zimmedari user ki hai.
             </span>
-            <span style={{ fontWeight: 700, color: "#ffffff", whiteSpace: "nowrap" }}>
+            <span
+              style={{
+                fontWeight: 700,
+                color: "#ffffff",
+                whiteSpace: "nowrap",
+              }}
+            >
               © {new Date().getFullYear()} {settings.shopName}
             </span>
           </div>
         </div>
       </footer>
-
 
       <ToolWorkbenchModal
         activeTool={activeTool}
@@ -1259,6 +1374,6 @@ export default function App() {
         busy={busy}
         output={output}
       />
-    </>
+    </div>
   );
 }
