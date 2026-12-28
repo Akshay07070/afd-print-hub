@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const ADMIN_TABS = [
   { id: "overview", label: "📊 Overview" },
@@ -12,6 +12,79 @@ const ADMIN_TABS = [
 const ADMIN_PIN_STORAGE_KEY = "afd_v5_admin_pin";
 const ADMIN_AUTH_SESSION_KEY = "afd_v5_admin_unlocked";
 const DEFAULT_ADMIN_PIN = String(import.meta.env.VITE_ADMIN_PIN || "1234").trim();
+const DB_URL = String(import.meta.env.VITE_FIREBASE_DB_URL || "")
+  .trim()
+  .replace(/\/+$/, "");
+
+function normalizePhone(phone) {
+  return String(phone || "").replace(/\D/g, "").slice(-10);
+}
+
+function mergeUserLists(lists) {
+  const byPhone = new Map();
+  lists.flat().forEach((raw) => {
+    if (!raw || typeof raw !== "object") return;
+    const cleanPhone = normalizePhone(raw.phone);
+    if (!cleanPhone) return;
+    const prev = byPhone.get(cleanPhone) || {};
+    const maxT = Number(raw.trialsMax ?? prev.trialsMax ?? 2) || 2;
+    const usedT =
+      raw.trialsUsed !== undefined
+        ? Number(raw.trialsUsed) || 0
+        : raw.trialsLeft !== undefined
+        ? Math.max(0, maxT - (Number(raw.trialsLeft) || 0))
+        : Number(prev.trialsUsed) || 0;
+
+    byPhone.set(cleanPhone, {
+      ...prev,
+      ...raw,
+      id: raw.id || prev.id || `u-${cleanPhone}`,
+      name: raw.name || prev.name || `Member ${cleanPhone.slice(-4)}`,
+      phone: cleanPhone,
+      shopName: raw.shopName || prev.shopName || "",
+      wallet:
+        raw.wallet !== undefined ? Number(raw.wallet) || 0 : Number(prev.wallet) || 0,
+      trialsMax: maxT,
+      trialsUsed: usedT,
+      activePlan: raw.activePlan ?? prev.activePlan ?? null,
+    });
+  });
+  return Array.from(byPhone.values());
+}
+
+function readLocalRegisteredUsers(currentUser) {
+  let storedUsers = [];
+  let storedCurrent = null;
+  try {
+    const rawList = JSON.parse(localStorage.getItem("afd_v5_users") || "[]");
+    if (Array.isArray(rawList)) storedUsers = rawList;
+  } catch {
+    storedUsers = [];
+  }
+  try {
+    const rawUser = JSON.parse(localStorage.getItem("afd_v5_user") || "null");
+    if (rawUser && typeof rawUser === "object") storedCurrent = rawUser;
+  } catch {
+    storedCurrent = null;
+  }
+  return mergeUserLists([
+    storedUsers,
+    storedCurrent ? [storedCurrent] : [],
+    currentUser ? [currentUser] : [],
+  ]);
+}
+
+function getCloudAuthToken() {
+  try {
+    const auto = JSON.parse(sessionStorage.getItem("afd_v5_auto_cloud") || "null");
+    if (auto?.idToken) return auto.idToken;
+    const fb = JSON.parse(sessionStorage.getItem("afd_v5_fb_auth") || "null");
+    if (fb?.idToken) return fb.idToken;
+  } catch {
+    return "";
+  }
+  return "";
+}
 
 export default function AdminPanel({
   settings,
@@ -44,10 +117,70 @@ export default function AdminPanel({
   const [pinError, setPinError] = useState("");
   const [newPinDraft, setNewPinDraft] = useState("");
 
-  const [section, setSection] = useState("users");
+  const [section, setSection] = useState("overview");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [userQuery, setUserQuery] = useState("");
   const [toast, setToast] = useState("");
+
+  const syncRegisteredMembers = async (showFeedback = false) => {
+    const localMerged = mergeUserLists([
+      managedUsers,
+      readLocalRegisteredUsers(user),
+    ]);
+
+    let cloudUsers = [];
+    if (DB_URL && /^https:\/\//i.test(DB_URL)) {
+      try {
+        const token = getCloudAuthToken();
+        const url = token
+          ? `${DB_URL}/users.json?auth=${encodeURIComponent(token)}`
+          : `${DB_URL}/users.json`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && typeof data === "object") {
+            cloudUsers = Object.entries(data).map(([key, val]) => ({
+              ...val,
+              phone: val?.phone || key,
+            }));
+          }
+        }
+      } catch {
+        // local sync fallback active rahega
+      }
+    }
+
+    const finalUsers = mergeUserLists([localMerged, cloudUsers]);
+    if (finalUsers.length !== managedUsers.length || cloudUsers.length > 0) {
+      setManagedUsers(finalUsers);
+      try {
+        localStorage.setItem("afd_v5_users", JSON.stringify(finalUsers));
+      } catch {
+        // ignore storage quota error
+      }
+    }
+    if (showFeedback) {
+      setToast(`Sync complete: ${finalUsers.length} registered member(s).`);
+    }
+  };
+
+  useEffect(() => {
+    if (!isUnlocked) return undefined;
+    syncRegisteredMembers(false);
+
+    const onStorage = (e) => {
+      if (e.key === "afd_v5_users" || e.key === "afd_v5_user") {
+        syncRegisteredMembers(false);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    const timer = setInterval(() => syncRegisteredMembers(false), 4000);
+
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      clearInterval(timer);
+    };
+  }, [isUnlocked]);
 
   const handleUnlock = (e) => {
     e.preventDefault();
@@ -124,6 +257,7 @@ export default function AdminPanel({
     );
   }
 
+  const allUsers = mergeUserLists([managedUsers, readLocalRegisteredUsers(user)]);
   const pendingTopups = topupRequests.filter(
     (r) => r.status === "Pending Verification"
   );
@@ -135,11 +269,15 @@ export default function AdminPanel({
   const completedOrdersCount = orders.filter(
     (o) => o.status === "Completed"
   ).length;
-  const activePremiumUsersCount = managedUsers.filter(
+  const activePremiumUsersCount = allUsers.filter(
     (u) => Boolean(u.activePlan)
   ).length;
+  const totalWalletLiability = allUsers.reduce(
+    (sum, u) => sum + (Number(u.wallet) || 0),
+    0
+  );
 
-  const filteredUsers = managedUsers.filter((u) => {
+  const filteredUsers = allUsers.filter((u) => {
     const q = userQuery.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -156,10 +294,11 @@ export default function AdminPanel({
 
   const handleGrantPlan = (target) => {
     const planObj = { name: "Pro Plan", discountPercent: 20 };
-    setManagedUsers((prev) =>
-      prev.map((u) => (u.id === target.id ? { ...u, activePlan: planObj } : u))
+    const updated = allUsers.map((u) =>
+      u.phone === target.phone ? { ...u, activePlan: planObj } : u
     );
-    if (user?.phone === target.phone) {
+    setManagedUsers(updated);
+    if (normalizePhone(user?.phone) === target.phone) {
       setUser((p) => ({ ...p, activePlan: planObj }));
     }
     setToast(`${target.name} ko Pro Plan (20% OFF) grant ho gaya.`);
@@ -172,12 +311,13 @@ export default function AdminPanel({
     );
     const amt = Math.round(Number(raw) || 0);
     if (amt <= 0) return;
-    setManagedUsers((prev) =>
-      prev.map((u) =>
-        u.id === target.id ? { ...u, wallet: (Number(u.wallet) || 0) + amt } : u
-      )
+    const updated = allUsers.map((u) =>
+      u.phone === target.phone
+        ? { ...u, wallet: (Number(u.wallet) || 0) + amt }
+        : u
     );
-    if (user?.phone === target.phone) {
+    setManagedUsers(updated);
+    if (normalizePhone(user?.phone) === target.phone) {
       setUser((p) => ({ ...p, wallet: (Number(p.wallet) || 0) + amt }));
     }
     setToast(`${target.name} ke wallet me ₹${amt} add ho gaye.`);
@@ -185,10 +325,11 @@ export default function AdminPanel({
 
   const handleResetTrials = (target) => {
     const maxTrials = Number(target.trialsMax) || 2;
-    setManagedUsers((prev) =>
-      prev.map((u) => (u.id === target.id ? { ...u, trialsUsed: 0 } : u))
+    const updated = allUsers.map((u) =>
+      u.phone === target.phone ? { ...u, trialsUsed: 0 } : u
     );
-    if (user?.phone === target.phone) {
+    setManagedUsers(updated);
+    if (normalizePhone(user?.phone) === target.phone) {
       setUser((p) => ({ ...p, trialsLeft: maxTrials }));
     }
     setToast(`${target.name} ke free trials reset (${maxTrials}) ho gaye.`);
@@ -198,7 +339,7 @@ export default function AdminPanel({
     if (!window.confirm(`${target.name} (${target.phone}) ko delete karein?`)) {
       return;
     }
-    setManagedUsers((prev) => prev.filter((u) => u.id !== target.id));
+    setManagedUsers(allUsers.filter((u) => u.phone !== target.phone));
     setToast(`${target.name} remove ho gaya.`);
   };
 
@@ -316,6 +457,11 @@ export default function AdminPanel({
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 10px;
         }
+        .adm-overview-split {
+          display: grid;
+          grid-template-columns: 1fr;
+          gap: 14px;
+        }
         @media (min-width: 769px) {
           .adm-shell {
             flex-direction: row;
@@ -331,8 +477,7 @@ export default function AdminPanel({
           .adm-menu-toggle {
             display: none;
           }
-          .adm-nav-list,
-          .adm-license-foot {
+          .adm-nav-list {
             display: flex;
           }
           .adm-license-foot {
@@ -346,10 +491,12 @@ export default function AdminPanel({
             grid-template-columns: repeat(4, minmax(0, 1fr));
             gap: 12px;
           }
+          .adm-overview-split {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
         }
       `}</style>
 
-      {/* Sidebar (Compact Header + Drawer on Mobile, Fixed Left Rail on Desktop) */}
       <aside className="adm-sidebar">
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div className="adm-side-top">
@@ -427,6 +574,20 @@ export default function AdminPanel({
                       {pendingApprovalsCount}
                     </span>
                   )}
+                  {item.id === "users" && (
+                    <span
+                      style={{
+                        background: "rgba(255,255,255,0.16)",
+                        color: "#e2e8f0",
+                        borderRadius: 999,
+                        padding: "1px 7px",
+                        fontSize: "0.68rem",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {allUsers.length}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -434,9 +595,7 @@ export default function AdminPanel({
         </div>
 
         <div
-          className={
-            drawerOpen ? "adm-license-foot open" : "adm-license-foot"
-          }
+          className={drawerOpen ? "adm-license-foot open" : "adm-license-foot"}
         >
           <div
             style={{
@@ -463,7 +622,6 @@ export default function AdminPanel({
         </div>
       </aside>
 
-      {/* Main Content */}
       <main className="adm-main">
         <header
           style={{
@@ -515,7 +673,7 @@ export default function AdminPanel({
             <button
               type="button"
               className="pay-copy-btn"
-              onClick={() => window.location.reload()}
+              onClick={() => syncRegisteredMembers(true)}
             >
               ↻ Refresh
             </button>
@@ -538,7 +696,6 @@ export default function AdminPanel({
           </div>
         )}
 
-        {/* KPI Cards (2×2 on Mobile, 4 in a Row on Desktop) */}
         <section className="adm-kpi-grid">
           {[
             {
@@ -564,8 +721,8 @@ export default function AdminPanel({
             },
             {
               title: "SHOPS & USERS",
-              value: managedUsers.length,
-              sub: `${activePremiumUsersCount} premium`,
+              value: allUsers.length,
+              sub: `${activePremiumUsersCount} premium • ₹${totalWalletLiability} wallet`,
               color: "#10b981",
             },
           ].map((card) => (
@@ -608,7 +765,143 @@ export default function AdminPanel({
           ))}
         </section>
 
-        {/* Users & Overview */}
+        {section === "overview" && (
+          <div className="adm-overview-split">
+            <section className="panel adm-table-card">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 10,
+                }}
+              >
+                <h3 className="adm-card-title" style={{ margin: 0 }}>
+                  💳 Pending Approvals ({pendingApprovalsCount})
+                </h3>
+                <button
+                  type="button"
+                  className="adm-act-teal"
+                  onClick={() => selectSection("upi")}
+                >
+                  View All
+                </button>
+              </div>
+              {pendingApprovalsCount === 0 ? (
+                <p className="muted">Abhi koi pending UPI ya plan approval nahi hai.</p>
+              ) : (
+                <div className="adm-table-wrap">
+                  <table className="adm-table">
+                    <thead>
+                      <tr>
+                        <th>USER</th>
+                        <th>AMOUNT / UTR</th>
+                        <th>ACTION</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pendingTopups.slice(0, 4).map((r) => (
+                        <tr key={r.id}>
+                          <td>{r.userName} ({r.phone})</td>
+                          <td>₹{r.amount} • {r.utr}</td>
+                          <td>
+                            <div className="adm-user-actions">
+                              <button
+                                type="button"
+                                className="adm-act-teal"
+                                onClick={() => onApproveTopup?.(r.id)}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                className="adm-act-red"
+                                onClick={() => onRejectTopup?.(r.id)}
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {pendingPlans.slice(0, 4).map((r) => (
+                        <tr key={r.id}>
+                          <td>{r.userName} ({r.planName})</td>
+                          <td>₹{r.price} • {r.utr}</td>
+                          <td>
+                            <div className="adm-user-actions">
+                              <button
+                                type="button"
+                                className="adm-act-teal"
+                                onClick={() => onApprovePlan?.(r.id)}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                className="adm-act-red"
+                                onClick={() => onRejectPlan?.(r.id)}
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="panel adm-table-card">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 10,
+                }}
+              >
+                <h3 className="adm-card-title" style={{ margin: 0 }}>
+                  🖨️ Recent Print Orders ({orders.length})
+                </h3>
+                <button
+                  type="button"
+                  className="adm-act-teal"
+                  onClick={() => selectSection("queue")}
+                >
+                  Open Queue
+                </button>
+              </div>
+              {orders.length === 0 ? (
+                <p className="muted">Abhi koi print order queue me nahi hai.</p>
+              ) : (
+                <div className="adm-table-wrap">
+                  <table className="adm-table">
+                    <thead>
+                      <tr>
+                        <th>FILE</th>
+                        <th>PAYMENT</th>
+                        <th>STATUS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {orders.slice(0, 5).map((o) => (
+                        <tr key={o.id}>
+                          <td><strong>{o.fileName}</strong></td>
+                          <td>{o.paymentLabel}</td>
+                          <td>{o.status}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
         {(section === "users" || section === "overview") && (
           <section className="panel adm-table-card">
             <div
@@ -658,7 +951,7 @@ export default function AdminPanel({
                       const usedT = Number(u.trialsUsed) || 0;
                       const leftT = Math.max(0, maxT - usedT);
                       return (
-                        <tr key={u.id}>
+                        <tr key={u.phone}>
                           <td>
                             <strong style={{ display: "block" }}>
                               {u.name}
@@ -754,7 +1047,6 @@ export default function AdminPanel({
           </section>
         )}
 
-        {/* UPI Requests */}
         {section === "upi" && (
           <section className="panel stack">
             <h3 className="adm-card-title" style={{ margin: 0 }}>
@@ -852,7 +1144,6 @@ export default function AdminPanel({
           </section>
         )}
 
-        {/* Service Rates */}
         {section === "rates" && (
           <section className="panel adm-table-card">
             <h3 className="adm-card-title">💰 Service Rates &amp; Status</h3>
@@ -934,7 +1225,6 @@ export default function AdminPanel({
           </section>
         )}
 
-        {/* Print Queue */}
         {section === "queue" && (
           <section className="panel adm-table-card">
             <h3 className="adm-card-title">
@@ -996,7 +1286,6 @@ export default function AdminPanel({
           </section>
         )}
 
-        {/* Shop & License Settings */}
         {section === "settings" && (
           <form className="panel stack" onSubmit={handleSaveSettings}>
             <h3 className="adm-card-title" style={{ margin: 0 }}>
