@@ -1054,6 +1054,21 @@ export default function App() {
         )}
       </main>
 
+      <footer
+        style={{
+          width: "100%",
+          maxWidth: 1180,
+          margin: "0 auto 24px",
+          padding: "12px 20px",
+          textAlign: "center",
+          fontSize: "0.74rem",
+          lineHeight: 1.5,
+          color: "#64748b",
+        }}
+      >
+        <strong>Disclaimer:</strong> {settings.shopName} ek private self-service print aur utility tool portal hai. Ye kisi sarkari vibhag, UIDAI, NSDL, ya kisi bank/UPI brand se juda nahi hai. Upload ki gayi files aur documents ki zimmedari upload karne wale user ki hoti hai; print ke baad files auto-delete hoti hain.
+      </footer>
+
       <ToolWorkbenchModal
         activeTool={activeTool}
         onClose={() => {
