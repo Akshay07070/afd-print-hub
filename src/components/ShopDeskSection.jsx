@@ -90,7 +90,10 @@ export default function ShopDeskSection({
 
   if (!user?.activePlan) {
     return (
-      <section className="panel stack" style={{ textAlign: "center", padding: "32px 20px" }}>
+      <section
+        className="panel stack"
+        style={{ textAlign: "center", padding: "32px 20px" }}
+      >
         <h2>🏪 My Shop &amp; Live QR Desk</h2>
         <p className="muted">
           Premium Plan activate karte hi aapki dukan ka QR poster, live 4G/5G customer print queue, aur daily cash/UPI hisab seedha chalu ho jayega — koi extra login ya setup nahi karna padega.
@@ -357,6 +360,67 @@ export default function ShopDeskSection({
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
   };
 
+  const handlePrintPosterA4 = () => {
+    const svgEl = document.getElementById("desk-qr-svg");
+    if (!svgEl) {
+      setMsg("QR load hone ke baad dobara try karein.");
+      return;
+    }
+    const svgMarkup = new XMLSerializer().serializeToString(svgEl);
+    const safeShop = escapeHtml(activeShop);
+    const safeUpi = escapeHtml(activeUpi);
+
+    const win = window.open("", "_blank", "width=760,height=980");
+    if (!win) {
+      setMsg("Browser ne popup block kiya hai. Popups allow karein.");
+      return;
+    }
+
+    win.document.write(
+      `<!doctype html><html><head><meta charset="utf-8" /><title>${safeShop} - A4 QR Poster</title>` +
+        `<style>` +
+        `@page{size:A4 portrait;margin:0}` +
+        `*{box-sizing:border-box;margin:0;padding:0}` +
+        `body{width:210mm;height:297mm;margin:0 auto;font-family:"Noto Sans Devanagari",system-ui,-apple-system,sans-serif;background:#fff;color:#0f172a;display:flex;align-items:center;justify-content:center;padding:12mm}` +
+        `.poster{width:100%;height:100%;border:4px solid #0f766e;border-radius:18px;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;text-align:center}` +
+        `.head{background:linear-gradient(120deg,#03252e,#0f766e);color:#fff;padding:24px 20px}` +
+        `.badge{display:inline-block;background:#facc15;color:#111827;font-size:12px;font-weight:800;padding:5px 16px;border-radius:999px;margin-bottom:10px}` +
+        `.head h1{font-size:28px;font-weight:800;line-height:1.2}` +
+        `.head p{font-size:13px;color:#ccfbf1;margin-top:6px}` +
+        `.mid{padding:18px 24px;display:flex;flex-direction:column;align-items:center;gap:12px}` +
+        `.mr{font-size:22px;font-weight:800;color:#042a34}` +
+        `.hi{font-size:18px;font-weight:700;color:#0f766e;margin-top:-6px}` +
+        `.qr-wrap{padding:14px;border:3px dashed #0f766e;border-radius:18px;background:#fff;line-height:0}` +
+        `.qr-wrap svg{width:76mm;height:76mm}` +
+        `.rates{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:12px}` +
+        `.rbox{padding:10px 12px;border-radius:12px;font-size:15px;font-weight:800;border:1.5px solid #cbd5e1;background:#f8fafc}` +
+        `.rbox.clr{background:#fef3c7;border-color:#fcd34d;color:#92400e}` +
+        `.steps{width:100%;text-align:left;background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;padding:14px 18px;font-size:13.5px;line-height:1.7}` +
+        `.foot{background:#f0fdfa;border-top:1.5px solid #99f6e4;padding:12px 16px;font-size:13px;color:#0f172a}` +
+        `.url{font-family:monospace;font-size:11px;color:#475569;margin-top:4px;word-break:break-all}` +
+        `</style></head><body>` +
+        `<div class="poster">` +
+        `<div class="head"><div class="badge">सेल्फ-सर्व्हिस QR प्रिंट • SELF-SERVICE PRINT</div><h1>${safeShop}</h1><p>PDF • फोटो • आधार • पॅन कार्ड • ऑनलाइन फॉर्म प्रिंट</p></div>` +
+        `<div class="mid">` +
+        `<div class="mr">QR स्कॅन करा आणि प्रिंट पाठवा</div>` +
+        `<div class="hi">QR स्कैन करें और प्रिंट भेजें</div>` +
+        `<div class="qr-wrap">${svgMarkup}</div>` +
+        `<div class="rates"><div class="rbox">B&amp;W Print: ₹${safeBw} / page</div><div class="rbox clr">Color Print: ₹${safeColor} / page</div></div>` +
+        `<div class="steps">` +
+        `<div><strong>1.</strong> मोबाईल कॅमेऱ्याने QR कोड स्कॅन करा (फोन कैमरे से स्कैन करें)</div>` +
+        `<div><strong>2.</strong> PDF, JPG किंवा PNG फाईल अपलोड करा (B&amp;W / Color निवडा)</div>` +
+        `<div><strong>3.</strong> टोकन नंबर घ्या — UPI किंवा काउंटरवर कॅश द्या (ऑनलाइन या नकद दें)</div>` +
+        `</div></div>` +
+        `<div class="foot"><strong>${safeShop}</strong> • <strong>UPI:</strong> ${safeUpi}<div class="url">${escapeHtml(
+          qrPrintUrl
+        )}</div></div>` +
+        `</div>` +
+        `<script>setTimeout(function(){window.print();},250);</script>` +
+        `</body></html>`
+    );
+    win.document.close();
+  };
+
   const handleWhatsAppReady = (order) => {
     const phoneDigits = String(order.customerPhone || "")
       .replace(/\D/g, "")
@@ -470,6 +534,13 @@ export default function ShopDeskSection({
             onClick={handleDownloadQrPng}
           >
             ⬇ Download QR PNG
+          </button>
+          <button
+            type="button"
+            className="sdesk-btn-light"
+            onClick={handlePrintPosterA4}
+          >
+            🖨️ QR Poster (A4)
           </button>
           <a
             className="sdesk-btn-light"
