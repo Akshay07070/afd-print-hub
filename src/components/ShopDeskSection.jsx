@@ -5,6 +5,13 @@ import {
   getOrderFile,
   saveOrderFile,
 } from "../utils/orderFilesDb";
+import {
+  deleteCloudPrintOrder,
+  getCloudAuthSession,
+  isFirebaseAuthConfigured,
+  signInCloudAdmin,
+  signOutCloudAdmin,
+} from "../utils/cloudBridge";
 
 const escapeHtml = (value) =>
   String(value || "")
@@ -18,6 +25,9 @@ const extractOrderAmount = (order) => {
   const match = String(order.paymentLabel || "").match(/₹\s*(\d+(?:\.\d+)?)/);
   return match ? Number(match[1]) || 0 : 0;
 };
+
+const isUpiOrder = (order) =>
+  /upi|online|utr/i.test(String(order.paymentLabel || ""));
 
 const normalizeBaseUrl = (raw) => {
   const cleaned = String(raw || "").trim().replace(/\/+$/, "");
@@ -51,19 +61,19 @@ const QUICK_STEPS = [
     id: 1,
     tag: "STEP 1 • LINK & QR SHARE",
     title: "Share customer link or counter QR",
-    desc: "Mobile scan ke liye live site URL (https://...) ya PC ka Wi-Fi IP (http://192.168.x.x:5173) save karein.",
+    desc: "Mobile scan ke liye live site URL (https://...) save karein taaki 4G/5G phones par seedha page khule.",
   },
   {
     id: 2,
-    tag: "STEP 2 • REVIEW & APPROVAL",
-    title: "Review and organize uploads",
-    desc: "Incoming file row check karein. Permission Mode ON rakhne par aap har file Accept ya Decline kar sakte hain.",
+    tag: "STEP 2 • VERIFY UPI & REVIEW",
+    title: "Confirm payment credit before printing",
+    desc: "Online UPI orders par apne phone/soundbox me paisa check karke '✓ Paid' dabayein, phir Print release karein.",
   },
   {
     id: 3,
-    tag: "STEP 3 • PRINT & HISAB",
-    title: "Print, WhatsApp ready alert, and daily total",
-    desc: "Print ke baad customer ko 1-click WhatsApp Ready message bhejein aur upar Cash vs UPI daily total dekhein.",
+    tag: "STEP 3 • PRINT & AUTO-WIPE",
+    title: "Print, alert customer, and delete sensitive PDFs",
+    desc: "Print ke baad customer ki Aadhaar/PAN/PDF file local aur cloud dono jagah se automatically delete ho jati hai.",
   },
 ];
 
@@ -93,6 +103,12 @@ export default function ShopDeskSection({
   );
   const [showQuickUrlBox, setShowQuickUrlBox] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
+
+  const [cloudSession, setCloudSession] = useState(() => getCloudAuthSession());
+  const [showCloudLogin, setShowCloudLogin] = useState(true);
+  const [cloudEmail, setCloudEmail] = useState("");
+  const [cloudPass, setCloudPass] = useState("");
+  const [cloudBusy, setCloudBusy] = useState(false);
 
   const [activeStep, setActiveStep] = useState(2);
   const [autoPrint, setAutoPrint] = useState(false);
@@ -196,17 +212,42 @@ export default function ShopDeskSection({
   ].join("\n");
   const ownerHisabWaUrl = buildWhatsAppLink(ownerWaTarget, todaySummaryText);
 
+  const handleCloudSignIn = async (e) => {
+    e.preventDefault();
+    setCloudBusy(true);
+    try {
+      const session = await signInCloudAdmin(cloudEmail, cloudPass);
+      setCloudSession(session);
+      setCloudPass("");
+      setShowCloudLogin(false);
+      setMsg(`Cloud Sync connected (${session.email}).`);
+    } catch (err) {
+      setMsg(err.message || "Cloud login fail hua.");
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleMarkPaymentVerified = (orderId) => {
+    setOrders((prev) =>
+      prev.map((x) =>
+        x.id === orderId ? { ...x, paymentVerified: true } : x
+      )
+    );
+    setMsg("Payment verified mark ho gaya. Ab Print release kar sakte hain.");
+  };
+
   const handleQuickSaveMobileUrl = (e) => {
     e.preventDefault();
     const raw = quickUrlInput.trim();
     if (!raw) {
-      setMsg("Kripya apni live URL (https://...) ya PC Wi-Fi IP daalein.");
+      setMsg("Kripya apni live URL (https://...) daalein.");
       return;
     }
     const normalized = normalizeBaseUrl(raw);
     if (isLoopbackHost(normalized)) {
       setMsg(
-        "127.0.0.1 ya localhost mobile par nahi khulega. Live Vercel link (https://...) ya PC IP (192.168.x.x:5173) daalein."
+        "127.0.0.1 ya localhost mobile par nahi khulega. Live Vercel link (https://...) daalein."
       );
       return;
     }
@@ -238,6 +279,14 @@ export default function ShopDeskSection({
   };
 
   const handlePrintOrder = async (order) => {
+    if (isUpiOrder(order) && !order.paymentVerified) {
+      setMsg(
+        `Pehle apne UPI app/soundbox me ₹${extractOrderAmount(
+          order
+        )} credit check karein aur '✓ Paid' button dabayein.`
+      );
+      return;
+    }
     const src = await resolveOrderUrl(order);
     if (!src) {
       setMsg("File nahi mili. Customer ko dobara upload karne bolein.");
@@ -280,7 +329,10 @@ export default function ShopDeskSection({
   useEffect(() => {
     if (!autoPrint || !queueActive || permissionMode) return;
     const nextPending = myOrders.find(
-      (o) => o.status === "Pending" && !printedIdsRef.current.has(o.id)
+      (o) =>
+        o.status === "Pending" &&
+        (!isUpiOrder(o) || o.paymentVerified) &&
+        !printedIdsRef.current.has(o.id)
     );
     if (nextPending) {
       printedIdsRef.current.add(nextPending.id);
@@ -300,7 +352,10 @@ export default function ShopDeskSection({
             (o.completedAt || o.createdAt || 0) < cutoff
         );
         if (!removable.length) return prev;
-        removable.forEach((r) => deleteOrderFile(r.id));
+        removable.forEach((r) => {
+          deleteOrderFile(r.id);
+          deleteCloudPrintOrder(r.id);
+        });
         const ids = new Set(removable.map((r) => r.id));
         return prev.filter((o) => !ids.has(o.id));
       });
@@ -334,6 +389,7 @@ export default function ShopDeskSection({
         copies: 1,
         totalAmount: safeBw,
         paymentLabel: `Cash at Desk ₹${safeBw}.00`,
+        paymentVerified: true,
         status: permissionMode ? "Awaiting Approval" : "Pending",
         time: new Date().toLocaleTimeString("en-IN"),
         createdAt: Date.now(),
@@ -373,7 +429,7 @@ export default function ShopDeskSection({
       setShowQuickUrlBox(true);
       setTimeout(() => mobileUrlInputRef.current?.focus(), 60);
       setMsg(
-        "QR me 127.0.0.1 / localhost laga hai — upar yellow box me apni live URL ya PC IP save karein."
+        "QR me 127.0.0.1 / localhost laga hai — upar yellow box me apni live URL save karein."
       );
       return;
     }
@@ -504,10 +560,15 @@ export default function ShopDeskSection({
       setMsg("Clear karne ke liye koi Completed job nahi hai.");
       return;
     }
-    completed.forEach((c) => deleteOrderFile(c.id));
+    completed.forEach((c) => {
+      deleteOrderFile(c.id);
+      deleteCloudPrintOrder(c.id);
+    });
     const ids = new Set(completed.map((c) => c.id));
     setOrders((prev) => prev.filter((o) => !ids.has(o.id)));
-    setMsg(`${completed.length} completed job(s) clear ho gayi.`);
+    setMsg(
+      `${completed.length} completed job(s) local aur cloud dono se delete ho gayi.`
+    );
   };
 
   const currentGuide =
@@ -526,6 +587,91 @@ export default function ShopDeskSection({
       <div style={{ position: "fixed", left: -9999, top: -9999 }}>
         <QRCodeSVG id="desk-qr-svg" value={qrPrintUrl} size={260} includeMargin />
       </div>
+
+      <section
+        className="panel"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+          borderLeft: cloudSession ? "4px solid #0f766e" : "4px solid #f59e0b",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ fontSize: "0.82rem" }}>
+            <strong>
+              {cloudSession
+                ? `🔒 Secure Cloud Sync Active (${cloudSession.email})`
+                : isFirebaseAuthConfigured()
+                ? "🔐 Locked Firebase Rules Active — Queue Sync ke liye Sign In karein"
+                : "⚠️ VITE_FIREBASE_API_KEY env variable missing hai (Vercel me add karke Redeploy karein)"}
+            </strong>
+          </div>
+          {cloudSession ? (
+            <button
+              type="button"
+              className="pay-copy-btn"
+              onClick={() => {
+                signOutCloudAdmin();
+                setCloudSession(null);
+                setMsg("Cloud Sync sign out ho gaya.");
+              }}
+            >
+              Disconnect
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn-amber"
+              onClick={() => setShowCloudLogin((v) => !v)}
+            >
+              {showCloudLogin ? "Close" : "Cloud Sync Login"}
+            </button>
+          )}
+        </div>
+
+        {!cloudSession && showCloudLogin && (
+          <form
+            onSubmit={handleCloudSignIn}
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 8,
+              alignItems: "center",
+            }}
+          >
+            <input
+              type="text"
+              placeholder="Firebase Admin Email"
+              value={cloudEmail}
+              onChange={(e) => setCloudEmail(e.target.value)}
+              style={{ flex: "1 1 200px" }}
+            />
+            <input
+              type="password"
+              placeholder="Firebase Admin Password"
+              value={cloudPass}
+              onChange={(e) => setCloudPass(e.target.value)}
+              style={{ flex: "1 1 180px" }}
+            />
+            <button
+              type="submit"
+              className="sdesk-btn-primary"
+              disabled={cloudBusy}
+            >
+              {cloudBusy ? "Signing in..." : "Sign In"}
+            </button>
+          </form>
+        )}
+      </section>
 
       {usingLoopback && (
         <section
@@ -552,10 +698,7 @@ export default function ShopDeskSection({
                 ⚠️ QR abhi 127.0.0.1 / localhost par bana hai — customer ke phone me nahi khulega
               </strong>
               <p className="muted" style={{ fontSize: "0.78rem", marginTop: 2 }}>
-                Same Wi-Fi testing ke liye PC par{" "}
-                <code>npm run dev -- --host</code> chalayein aur PC IP (jaise{" "}
-                <code>http://192.168.1.5:5173</code>) ya live domain (jaise{" "}
-                <code>https://vercel.app</code>) save karein.
+                Live Vercel domain (jaise <code>https://vercel.app</code>) save karein.
               </p>
             </div>
             <button
@@ -583,7 +726,7 @@ export default function ShopDeskSection({
               <input
                 ref={mobileUrlInputRef}
                 type="text"
-                placeholder="https://vercel.app ya http://192.168.1.5:5173"
+                placeholder="https://vercel.app"
                 value={quickUrlInput}
                 onChange={(e) => setQuickUrlInput(e.target.value)}
                 style={{ flex: "1 1 260px", background: "#ffffff" }}
@@ -763,10 +906,10 @@ export default function ShopDeskSection({
               />
             </label>
             <label style={{ gridColumn: "1 / -1" }}>
-              Customer Base URL / Wi-Fi IP (Mobile QR Scan ke liye)
+              Customer Base URL (Mobile QR Scan ke liye)
               <input
                 type="text"
-                placeholder="http://192.168.1.5:5173 ya https://vercel.app"
+                placeholder="https://vercel.app"
                 value={publicBaseUrl}
                 onChange={(e) => setPublicBaseUrl(e.target.value)}
               />
@@ -802,8 +945,8 @@ export default function ShopDeskSection({
                 {st.id === 1
                   ? "Share link / QR"
                   : st.id === 2
-                  ? "Review the queue"
-                  : "Print or manage"}
+                  ? "Verify UPI & review"
+                  : "Print & auto-wipe"}
               </button>
             ))}
           </div>
@@ -839,7 +982,7 @@ export default function ShopDeskSection({
           </label>
 
           <div className="sdesk-autodel">
-            <span>↻ Auto-Delete Completed</span>
+            <span>↻ Auto-Delete Completed (Local + Cloud)</span>
             <select
               value={autoDeleteMins}
               onChange={(e) => setAutoDeleteMins(e.target.value)}
@@ -913,103 +1056,142 @@ export default function ShopDeskSection({
                   </td>
                 </tr>
               ) : (
-                visibleOrders.map((o) => (
-                  <tr key={o.id}>
-                    <td>
-                      <strong>
-                        {o.tokenNo ? `[${o.tokenNo}] ` : ""}
-                        {o.fileName}
-                      </strong>
-                      <div className="muted">{o.toolTitle}</div>
-                    </td>
-                    <td>
-                      {o.customerName || "Walk-in"} ({o.customerPhone || "Counter"})
-                    </td>
-                    <td>
-                      {o.pages ? `${o.pages}p × ${o.copies || 1}c` : o.copies || 1}
-                    </td>
-                    <td>{o.paymentLabel}</td>
-                    <td>
-                      <select
-                        value={o.status}
-                        onChange={(e) => {
-                          const nextStatus = e.target.value;
-                          setOrders((prev) =>
-                            prev.map((x) =>
-                              x.id === o.id
-                                ? {
-                                    ...x,
-                                    status: nextStatus,
-                                    completedAt:
-                                      nextStatus === "Completed"
-                                        ? Date.now()
-                                        : x.completedAt,
-                                  }
-                                : x
-                            )
-                          );
-                        }}
-                      >
-                        <option value="Awaiting Approval">Awaiting Approval</option>
-                        <option value="Pending">Pending</option>
-                        <option value="Printing">Printing</option>
-                        <option value="Completed">Completed</option>
-                      </select>
-                    </td>
-                    <td>
-                      <div className="adm-user-actions">
-                        {permissionMode && o.status === "Awaiting Approval" && (
-                          <button
-                            type="button"
-                            className="adm-act-teal"
-                            onClick={() =>
-                              setOrders((prev) =>
-                                prev.map((x) =>
-                                  x.id === o.id ? { ...x, status: "Pending" } : x
-                                )
-                              )
-                            }
+                visibleOrders.map((o) => {
+                  const needsUpiCheck = isUpiOrder(o) && !o.paymentVerified;
+                  return (
+                    <tr key={o.id}>
+                      <td>
+                        <strong>
+                          {o.tokenNo ? `[${o.tokenNo}] ` : ""}
+                          {o.fileName}
+                        </strong>
+                        <div className="muted">{o.toolTitle}</div>
+                      </td>
+                      <td>
+                        {o.customerName || "Walk-in"} ({o.customerPhone || "Counter"})
+                      </td>
+                      <td>
+                        {o.pages ? `${o.pages}p × ${o.copies || 1}c` : o.copies || 1}
+                      </td>
+                      <td>
+                        <div>{o.paymentLabel}</div>
+                        {isUpiOrder(o) && (
+                          <span
+                            style={{
+                              display: "inline-block",
+                              marginTop: 4,
+                              padding: "2px 8px",
+                              borderRadius: 999,
+                              fontSize: "0.68rem",
+                              fontWeight: 700,
+                              background: o.paymentVerified
+                                ? "#dcfce7"
+                                : "#fef3c7",
+                              color: o.paymentVerified ? "#166534" : "#92400e",
+                            }}
                           >
-                            ✓ Accept
-                          </button>
+                            {o.paymentVerified
+                              ? "UPI Verified"
+                              : "Verify in UPI App"}
+                          </span>
                         )}
-                        <button
-                          type="button"
-                          className="adm-act-teal"
-                          onClick={() => handlePrintOrder(o)}
-                        >
-                          🖨️ Print
-                        </button>
-                        <button
-                          type="button"
-                          className="adm-act-teal"
-                          onClick={() => handleWhatsAppReady(o)}
-                        >
-                          💬 Ready
-                        </button>
-                        <button
-                          type="button"
-                          className="adm-act-amber"
-                          onClick={() => handleSaveOrder(o)}
-                        >
-                          ⬇ Save
-                        </button>
-                        <button
-                          type="button"
-                          className="adm-act-red"
-                          onClick={() => {
-                            deleteOrderFile(o.id);
+                      </td>
+                      <td>
+                        <select
+                          value={o.status}
+                          onChange={(e) => {
+                            const nextStatus = e.target.value;
                             setOrders((prev) =>
-                              prev.filter((x) => x.id !== o.id)
+                              prev.map((x) =>
+                                x.id === o.id
+                                  ? {
+                                      ...x,
+                                      status: nextStatus,
+                                      completedAt:
+                                        nextStatus === "Completed"
+                                          ? Date.now()
+                                          : x.completedAt,
+                                    }
+                                  : x
+                              )
                             );
                           }}
                         >
-                          Decline
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                          <option value="Awaiting Approval">
+                            Awaiting Approval
+                          </option>
+                          <option value="Pending">Pending</option>
+                          <option value="Printing">Printing</option>
+                          <option value="Completed">Completed</option>
+                        </select>
+                      </td>
+                      <td>
+                        <div className="adm-user-actions">
+                          {needsUpiCheck && (
+                            <button
+                              type="button"
+                              className="adm-act-amber"
+                              onClick={() => handleMarkPaymentVerified(o.id)}
+                            >
+                              ✓ Paid
+                            </button>
+                          )}
+                          {permissionMode && o.status === "Awaiting Approval" && (
+                            <button
+                              type="button"
+                              className="adm-act-teal"
+                              onClick={() =>
+                                setOrders((prev) =>
+                                  prev.map((x) =>
+                                    x.id === o.id
+                                      ? { ...x, status: "Pending" }
+                                      : x
+                                  )
+                                )
+                              }
+                            >
+                              ✓ Accept
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="adm-act-teal"
+                            onClick={() => handlePrintOrder(o)}
+                          >
+                            🖨️ Print
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-act-teal"
+                            onClick={() => handleWhatsAppReady(o)}
+                          >
+                            💬 Ready
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-act-amber"
+                            onClick={() => handleSaveOrder(o)}
+                          >
+                            ⬇ Save
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-act-red"
+                            onClick={() => {
+                              deleteOrderFile(o.id);
+                              deleteCloudPrintOrder(o.id);
+                              setOrders((prev) =>
+                                prev.filter((x) => x.id !== o.id)
+                              );
+                            }}
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
