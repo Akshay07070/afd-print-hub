@@ -272,6 +272,21 @@ export default function CustomerAuth({
             Back to Login
           </button>
         )}
+
+        <p
+  style={{
+    marginTop: 12,
+    paddingTop: 10,
+    borderTop: "1px solid #e2e8f0",
+    fontSize: "0.7rem",
+    lineHeight: 1.45,
+    color: "#64748b",
+    textAlign: "center",
+  }}
+>
+  <strong>Disclaimer:</strong> Ye ek private print aur utility tool portal hai; kisi sarkari vibhag, UIDAI, NSDL, ya bank/UPI brand se juda nahi hai.
+</p>
+
       </form>
     </div>
   );

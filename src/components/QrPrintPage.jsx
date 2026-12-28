@@ -454,6 +454,23 @@ export default function QrPrintPage({
               : `Confirm Online Payment (₹${totalAmount})`}
           </button>
         </form>
+
+                <p
+  style={{
+    margin: 0,
+    padding: "10px 16px 14px",
+    borderTop: "1px solid #e2e8f0",
+    background: "#f8fafc",
+    fontSize: "0.69rem",
+    lineHeight: 1.45,
+    color: "#64748b",
+    textAlign: "center",
+  }}
+>
+  <strong>Disclaimer:</strong> Private self-service print page — kisi sarkari sanstha ya UPI brand se juda nahi hai. Upload ki gayi files ki zimmedari user ki hai.
+</p>
+
+
       </div>
     </div>
   );
