@@ -30,6 +30,7 @@ export default function AdminPanel({
   onRejectPlan,
 }) {
   const [section, setSection] = useState("users");
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [userQuery, setUserQuery] = useState("");
   const [toast, setToast] = useState("");
 
@@ -57,6 +58,11 @@ export default function AdminPanel({
       String(u.shopName || "").toLowerCase().includes(q)
     );
   });
+
+  const selectSection = (id) => {
+    setSection(id);
+    setDrawerOpen(false);
+  };
 
   const handleGrantPlan = (target) => {
     const planObj = { name: "Pro Plan", discountPercent: 20 };
@@ -116,68 +122,184 @@ export default function AdminPanel({
     ADMIN_TABS.find((t) => t.id === section)?.label || "Admin Console";
 
   return (
-    <div
-      style={{
-        minHeight: "100dvh",
-        display: "flex",
-        flexWrap: "wrap",
-        background: "#f1f5f9",
-        color: "#0f172a",
-      }}
-    >
-      {/* Left Sidebar */}
-      <aside
-        style={{
-          flex: "1 1 240px",
-          maxWidth: 260,
-          background:
-            "linear-gradient(180deg, #03252e 0%, #06414d 60%, #0b5c5b 100%)",
-          color: "#ffffff",
-          padding: "20px 14px",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-          gap: 18,
-        }}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div style={{ padding: "0 6px" }}>
-            <span
-              style={{
-                fontSize: "0.66rem",
-                fontWeight: 800,
-                letterSpacing: "0.1em",
-                color: "#5eead4",
-              }}
+    <div className="adm-shell">
+      <style>{`
+        .adm-shell {
+          min-height: 100dvh;
+          width: 100%;
+          display: flex;
+          flex-direction: column;
+          background: #f1f5f9;
+          color: #0f172a;
+        }
+        .adm-sidebar {
+          background: linear-gradient(155deg, #03252e 0%, #06414d 58%, #0b5c5b 100%);
+          color: #ffffff;
+          padding: 12px 14px;
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          position: sticky;
+          top: 0;
+          z-index: 45;
+          box-shadow: 0 6px 20px rgba(3, 37, 46, 0.22);
+        }
+        .adm-side-top {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+        }
+        .adm-menu-toggle {
+          border: 1px solid rgba(255, 255, 255, 0.28);
+          background: rgba(255, 255, 255, 0.14);
+          color: #ffffff;
+          border-radius: 10px;
+          padding: 7px 11px;
+          font-size: 0.78rem;
+          font-weight: 800;
+          white-space: nowrap;
+        }
+        .adm-nav-list {
+          display: none;
+          flex-direction: column;
+          gap: 5px;
+        }
+        .adm-nav-list.open {
+          display: flex;
+        }
+        .adm-nav-btn {
+          width: 100%;
+          text-align: left;
+          padding: 10px 12px;
+          border-radius: 10px;
+          border: 1px solid transparent;
+          background: transparent;
+          color: rgba(226, 232, 240, 0.86);
+          font-size: 0.84rem;
+          font-weight: 600;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        .adm-nav-btn.active {
+          background: rgba(255, 255, 255, 0.16);
+          border-color: rgba(94, 234, 212, 0.4);
+          color: #ffffff;
+          font-weight: 700;
+        }
+        .adm-license-foot {
+          display: none;
+          background: rgba(0, 0, 0, 0.24);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          border-radius: 12px;
+          padding: 11px 12px;
+          font-size: 0.74rem;
+        }
+        .adm-license-foot.open {
+          display: block;
+        }
+        .adm-main {
+          flex: 1 1 auto;
+          width: 100%;
+          min-width: 0;
+          padding: 14px 12px 32px;
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+        }
+        .adm-kpi-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 10px;
+        }
+        @media (min-width: 769px) {
+          .adm-shell {
+            flex-direction: row;
+            align-items: stretch;
+          }
+          .adm-sidebar {
+            width: 256px;
+            flex: 0 0 256px;
+            height: 100dvh;
+            padding: 20px 14px;
+            justify-content: space-between;
+          }
+          .adm-menu-toggle {
+            display: none;
+          }
+          .adm-nav-list,
+          .adm-license-foot {
+            display: flex;
+          }
+          .adm-license-foot {
+            display: block;
+          }
+          .adm-main {
+            padding: 22px 26px 36px;
+            gap: 16px;
+          }
+          .adm-kpi-grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+          }
+        }
+      `}</style>
+
+      {/* Sidebar (Compact Header + Drawer on Mobile, Fixed Left Rail on Desktop) */}
+      <aside className="adm-sidebar">
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div className="adm-side-top">
+            <div style={{ minWidth: 0 }}>
+              <span
+                style={{
+                  fontSize: "0.64rem",
+                  fontWeight: 800,
+                  letterSpacing: "0.1em",
+                  color: "#5eead4",
+                  display: "block",
+                }}
+              >
+                ADMIN CONSOLE
+              </span>
+              <h1
+                style={{
+                  fontSize: "1.02rem",
+                  fontWeight: 800,
+                  lineHeight: 1.25,
+                  marginTop: 2,
+                  color: "#ffffff",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {settings?.shopName || "AFD Cyber Cafe & Print Hub"}
+              </h1>
+              <p
+                style={{
+                  fontSize: "0.7rem",
+                  color: "rgba(226, 232, 240, 0.78)",
+                  marginTop: 2,
+                }}
+              >
+                Monthly License (₹499/mo)
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="adm-menu-toggle"
+              onClick={() => setDrawerOpen((v) => !v)}
             >
-              ADMIN CONSOLE
-            </span>
-            <h1
-              style={{
-                fontSize: "1.1rem",
-                fontWeight: 800,
-                lineHeight: 1.25,
-                marginTop: 4,
-                color: "#ffffff",
-              }}
-            >
-              {settings?.shopName || "AFD Cyber Cafe & Print Hub"}
-            </h1>
-            <p
-              style={{
-                fontSize: "0.74rem",
-                color: "rgba(226, 232, 240, 0.8)",
-                marginTop: 6,
-                lineHeight: 1.35,
-              }}
-            >
-              Monthly Cyber Cafe License (₹499/mo)
-            </p>
+              {drawerOpen ? "✕ Close" : "☰ Menu"}
+            </button>
           </div>
 
           <nav
             aria-label="Admin sections"
-            style={{ display: "flex", flexDirection: "column", gap: 5 }}
+            className={drawerOpen ? "adm-nav-list open" : "adm-nav-list"}
           >
             {ADMIN_TABS.map((item) => {
               const active = section === item.id;
@@ -185,26 +307,8 @@ export default function AdminPanel({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setSection(item.id)}
-                  style={{
-                    width: "100%",
-                    textAlign: "left",
-                    padding: "10px 12px",
-                    borderRadius: 10,
-                    border: active
-                      ? "1px solid rgba(94, 234, 212, 0.35)"
-                      : "1px solid transparent",
-                    background: active
-                      ? "rgba(255, 255, 255, 0.14)"
-                      : "transparent",
-                    color: active ? "#ffffff" : "rgba(226, 232, 240, 0.82)",
-                    fontSize: "0.84rem",
-                    fontWeight: active ? 700 : 600,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                  }}
+                  className={active ? "adm-nav-btn active" : "adm-nav-btn"}
+                  onClick={() => selectSection(item.id)}
                 >
                   <span>{item.label}</span>
                   {item.id === "upi" && pendingApprovalsCount > 0 && (
@@ -228,13 +332,9 @@ export default function AdminPanel({
         </div>
 
         <div
-          style={{
-            background: "rgba(0, 0, 0, 0.22)",
-            border: "1px solid rgba(255, 255, 255, 0.12)",
-            borderRadius: 12,
-            padding: "11px 12px",
-            fontSize: "0.74rem",
-          }}
+          className={
+            drawerOpen ? "adm-license-foot open" : "adm-license-foot"
+          }
         >
           <div
             style={{
@@ -262,31 +362,22 @@ export default function AdminPanel({
       </aside>
 
       {/* Main Content */}
-      <main
-        style={{
-          flex: "999 1 320px",
-          minWidth: 0,
-          padding: "20px 22px 32px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 16,
-        }}
-      >
+      <main className="adm-main">
         <header
           style={{
             display: "flex",
             flexWrap: "wrap",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 12,
-            paddingBottom: 14,
+            gap: 10,
+            paddingBottom: 12,
             borderBottom: "1px solid #e2e8f0",
           }}
         >
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
             <h2
               style={{
-                fontSize: "1.25rem",
+                fontSize: "1.18rem",
                 fontWeight: 800,
                 letterSpacing: "-0.02em",
                 color: "#0f172a",
@@ -302,7 +393,7 @@ export default function AdminPanel({
                 background: "#ecfdf5",
                 border: "1px solid #a7f3d0",
                 color: "#047857",
-                fontSize: "0.73rem",
+                fontSize: "0.71rem",
                 fontWeight: 700,
                 userSelect: "none",
               }}
@@ -311,7 +402,7 @@ export default function AdminPanel({
             </span>
           </div>
 
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
             <a
               href="/"
               className="pay-copy-btn"
@@ -349,17 +440,11 @@ export default function AdminPanel({
           </div>
         )}
 
-        {/* KPI Strip */}
-        <section
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(195px, 1fr))",
-            gap: 12,
-          }}
-        >
+        {/* KPI Cards (2×2 on Mobile, 4 in a Row on Desktop) */}
+        <section className="adm-kpi-grid">
           {[
             {
-              title: "PENDING UPI APPROVALS",
+              title: "PENDING UPI",
               value: pendingApprovalsCount,
               sub:
                 pendingApprovalsCount === 0
@@ -370,19 +455,19 @@ export default function AdminPanel({
             {
               title: "ACTIVE SERVICES",
               value: `${activeServicesCount} / ${tools.length}`,
-              sub: "Enabled on customer portal",
+              sub: "On customer portal",
               color: "#0f766e",
             },
             {
-              title: "PRINT QUEUE ORDERS",
+              title: "PRINT ORDERS",
               value: orders.length,
               sub: `${completedOrdersCount} completed`,
               color: "#4f46e5",
             },
             {
-              title: "REGISTERED SHOPS & USERS",
+              title: "SHOPS & USERS",
               value: managedUsers.length,
-              sub: `${activePremiumUsersCount} active premium`,
+              sub: `${activePremiumUsersCount} premium`,
               color: "#10b981",
             },
           ].map((card) => (
@@ -391,15 +476,15 @@ export default function AdminPanel({
               className="panel"
               style={{
                 borderTop: `3px solid ${card.color}`,
-                padding: "16px 18px",
+                padding: "13px 14px",
                 display: "flex",
                 flexDirection: "column",
-                gap: 4,
+                gap: 3,
               }}
             >
               <span
                 style={{
-                  fontSize: "0.68rem",
+                  fontSize: "0.66rem",
                   fontWeight: 800,
                   letterSpacing: "0.05em",
                   color: "#64748b",
@@ -409,7 +494,7 @@ export default function AdminPanel({
               </span>
               <strong
                 style={{
-                  fontSize: "1.55rem",
+                  fontSize: "1.4rem",
                   fontWeight: 800,
                   color: "#0f172a",
                   fontVariantNumeric: "tabular-nums",
@@ -418,7 +503,7 @@ export default function AdminPanel({
               >
                 {card.value}
               </strong>
-              <span className="muted" style={{ fontSize: "0.74rem" }}>
+              <span className="muted" style={{ fontSize: "0.72rem" }}>
                 {card.sub}
               </span>
             </div>
@@ -435,18 +520,18 @@ export default function AdminPanel({
                 alignItems: "center",
                 justifyContent: "space-between",
                 gap: 10,
-                marginBottom: 14,
+                marginBottom: 12,
               }}
             >
               <h3 className="adm-card-title" style={{ margin: 0 }}>
-                👥 Users &amp; Registered Shops ({filteredUsers.length})
+                👥 Users &amp; Shops ({filteredUsers.length})
               </h3>
               <input
                 type="search"
                 placeholder="Search name, phone, dukan..."
                 value={userQuery}
                 onChange={(e) => setUserQuery(e.target.value)}
-                style={{ width: "min(290px, 100%)", minHeight: 38 }}
+                style={{ flex: "1 1 210px", maxWidth: 300, minHeight: 38 }}
               />
             </div>
 
@@ -482,7 +567,7 @@ export default function AdminPanel({
                             </strong>
                             <span
                               className="muted"
-                              style={{ fontSize: "0.74rem" }}
+                              style={{ fontSize: "0.73rem" }}
                             >
                               {u.shopName || "Dukan set nahi"}
                             </span>
@@ -506,7 +591,7 @@ export default function AdminPanel({
                                 borderRadius: 999,
                                 background: "#dcfce7",
                                 color: "#166534",
-                                fontSize: "0.72rem",
+                                fontSize: "0.71rem",
                                 fontWeight: 700,
                                 whiteSpace: "nowrap",
                               }}
@@ -522,7 +607,7 @@ export default function AdminPanel({
                                 borderRadius: 999,
                                 background: u.activePlan ? "#ede9fe" : "#f1f5f9",
                                 color: u.activePlan ? "#5b21b6" : "#475569",
-                                fontSize: "0.72rem",
+                                fontSize: "0.71rem",
                                 fontWeight: 700,
                               }}
                             >
@@ -703,7 +788,7 @@ export default function AdminPanel({
                               )
                             )
                           }
-                          style={{ width: 90, minHeight: 36 }}
+                          style={{ width: 88, minHeight: 36 }}
                         />
                       </td>
                       <td>
@@ -724,7 +809,7 @@ export default function AdminPanel({
                               )
                             )
                           }
-                          style={{ width: 90, minHeight: 36 }}
+                          style={{ width: 88, minHeight: 36 }}
                         />
                       </td>
                       <td>
