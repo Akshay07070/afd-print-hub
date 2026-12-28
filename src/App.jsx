@@ -121,7 +121,9 @@ export default function App() {
   const [tools, setTools] = useState(() =>
     readStore("afd_v5_tools", INITIAL_TOOLS)
   );
-  const [plans] = useState(() => readStore("afd_v5_plans", INITIAL_PLANS));
+  const [plans, setPlans] = useState(() =>
+    readStore("afd_v5_plans", INITIAL_PLANS)
+  );
   const [orders, setOrders] = useState(() => readStore("afd_v5_orders", []));
   const [walletLogs, setWalletLogs] = useState(() =>
     readStore("afd_v5_logs", [])
@@ -252,6 +254,11 @@ export default function App() {
           if (isAdmin && updatedTopups[0]?.status === "Pending Verification") {
             playBeep();
           }
+        } else if (e.key === "afd_v5_plans") {
+          const updatedPlanDefs = JSON.parse(e.newValue);
+          if (Array.isArray(updatedPlanDefs)) {
+            setPlans(updatedPlanDefs);
+          }
         }
       } catch {
         // ignore malformed storage event
@@ -305,6 +312,10 @@ export default function App() {
   useEffect(
     () => localStorage.setItem("afd_v5_tools", JSON.stringify(tools)),
     [tools]
+  );
+  useEffect(
+    () => localStorage.setItem("afd_v5_plans", JSON.stringify(plans)),
+    [plans]
   );
   useEffect(
     () => localStorage.setItem("afd_v5_orders", JSON.stringify(orders)),
@@ -817,6 +828,8 @@ export default function App() {
         setDraftSettings={setDraftSettings}
         tools={tools}
         setTools={setTools}
+        plans={plans}
+        setPlans={setPlans}
         orders={orders}
         setOrders={setOrders}
         managedUsers={managedUsers}
@@ -1317,7 +1330,7 @@ export default function App() {
             }}
           >
             <span>
-              <strong>Disclaimer:</strong> Ye ek private utility aur print portal hai; kisi sarkari vibhag, official ID authorities, tax card authorities, ya bank/UPI brand se juda nahi hai. Upload ki gayi files ki zimmedari user ki hai.
+              <strong>Disclaimer:</strong> Ye ek private utility aur print portal hai; kisi sarkari sanstha ya bank/UPI brand se juda nahi hai. Upload ki gayi files ki zimmedari user ki hai.
             </span>
             <span
               style={{

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 const ADMIN_TABS = [
   { id: "overview", label: "📊 Overview" },
   { id: "upi", label: "💳 UPI Requests" },
+  { id: "plans", label: "✨ Premium Plans" },
   { id: "rates", label: "💰 Service Rates" },
   { id: "queue", label: "🖨️ Print Queue" },
   { id: "users", label: "👥 Users & Shops" },
@@ -24,7 +25,9 @@ function normalizePhone(phone) {
 function readDeletedPhones() {
   try {
     const raw = JSON.parse(localStorage.getItem(DELETED_USERS_KEY) || "[]");
-    return new Set(Array.isArray(raw) ? raw.map(normalizePhone).filter(Boolean) : []);
+    return new Set(
+      Array.isArray(raw) ? raw.map(normalizePhone).filter(Boolean) : []
+    );
   } catch {
     return new Set();
   }
@@ -61,10 +64,13 @@ function mergeUserLists(lists, deletedSet = new Set()) {
       phone: cleanPhone,
       shopName: raw.shopName || prev.shopName || "",
       wallet:
-        raw.wallet !== undefined ? Number(raw.wallet) || 0 : Number(prev.wallet) || 0,
+        raw.wallet !== undefined
+          ? Number(raw.wallet) || 0
+          : Number(prev.wallet) || 0,
       trialsMax: maxT,
       trialsUsed: usedT,
-      activePlan: raw.activePlan !== undefined ? raw.activePlan : prev.activePlan ?? null,
+      activePlan:
+        raw.activePlan !== undefined ? raw.activePlan : prev.activePlan ?? null,
     });
   });
   return Array.from(byPhone.values());
@@ -114,6 +120,8 @@ export default function AdminPanel({
   setDraftSettings,
   tools = [],
   setTools,
+  plans = [],
+  setPlans,
   orders = [],
   setOrders,
   managedUsers = [],
@@ -138,11 +146,68 @@ export default function AdminPanel({
   const [pinError, setPinError] = useState("");
   const [newPinDraft, setNewPinDraft] = useState("");
 
-  const [section, setSection] = useState("users");
+  const [section, setSection] = useState("plans");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [userQuery, setUserQuery] = useState("");
   const [toast, setToast] = useState("");
   const [deletedTick, setDeletedTick] = useState(0);
+
+  const [localPlans, setLocalPlans] = useState(() => {
+    if (Array.isArray(plans) && plans.length) return plans;
+    try {
+      const saved = JSON.parse(localStorage.getItem("afd_v5_plans") || "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    if (Array.isArray(plans)) {
+      setLocalPlans(plans);
+    }
+  }, [plans]);
+
+  const updatePlansEverywhere = (updater) => {
+    setLocalPlans((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      if (typeof setPlans === "function") {
+        setPlans(next);
+      }
+      try {
+        localStorage.setItem("afd_v5_plans", JSON.stringify(next));
+      } catch {
+        // ignore storage quota error
+      }
+      return next;
+    });
+  };
+
+  const handlePlanFieldChange = (planId, field, value) => {
+    updatePlansEverywhere((prev) =>
+      prev.map((p) => (p.id === planId ? { ...p, [field]: value } : p))
+    );
+  };
+
+  const handleAddPlan = () => {
+    const newPlan = {
+      id: `plan-${Date.now()}`,
+      name: "New Shop Plan",
+      price: 199,
+      discountPercent: 20,
+      validity: "30 Days",
+      duration: "30 Days",
+      desc: "All utility tools discount + Live QR print desk",
+    };
+    updatePlansEverywhere((prev) => [...prev, newPlan]);
+    setToast("Naya plan add ho gaya — naam, price aur discount edit karein.");
+  };
+
+  const handleDeletePlan = (targetPlan) => {
+    if (!window.confirm(`"${targetPlan.name}" plan delete karein?`)) return;
+    updatePlansEverywhere((prev) => prev.filter((p) => p.id !== targetPlan.id));
+    setToast(`"${targetPlan.name}" delete ho gaya.`);
+  };
 
   const deletedSet = readDeletedPhones();
 
@@ -299,8 +364,8 @@ export default function AdminPanel({
   const completedOrdersCount = orders.filter(
     (o) => o.status === "Completed"
   ).length;
-  const activePremiumUsersCount = allUsers.filter(
-    (u) => Boolean(u.activePlan)
+  const activePremiumUsersCount = allUsers.filter((u) =>
+    Boolean(u.activePlan)
   ).length;
   const totalWalletLiability = allUsers.reduce(
     (sum, u) => sum + (Number(u.wallet) || 0),
@@ -322,10 +387,15 @@ export default function AdminPanel({
     setDrawerOpen(false);
   };
 
+  const defaultGrantedPlan = localPlans[0]
+    ? {
+        name: localPlans[0].name,
+        discountPercent: Number(localPlans[0].discountPercent) || 20,
+      }
+    : { name: "Premium Plan", discountPercent: 20 };
+
   const handleTogglePremium = (target) => {
-    const nextPlan = target.activePlan
-      ? null
-      : { name: "Premium Plan", discountPercent: 20 };
+    const nextPlan = target.activePlan ? null : defaultGrantedPlan;
     const updated = allUsers.map((u) =>
       u.phone === target.phone ? { ...u, activePlan: nextPlan } : u
     );
@@ -335,8 +405,39 @@ export default function AdminPanel({
     }
     setToast(
       nextPlan
-        ? `${target.name} (${target.phone}) ko Premium Plan de diya gaya.`
+        ? `${target.name} (${target.phone}) ko ${nextPlan.name} (${nextPlan.discountPercent}% OFF) de diya gaya.`
         : `${target.name} (${target.phone}) ka Premium Plan hata diya gaya.`
+    );
+  };
+
+  const handleAssignSpecificPlan = (target, planId) => {
+    if (!planId) {
+      const updated = allUsers.map((u) =>
+        u.phone === target.phone ? { ...u, activePlan: null } : u
+      );
+      persistUsers(updated);
+      if (normalizePhone(user?.phone) === target.phone) {
+        setUser((p) => ({ ...p, activePlan: null }));
+      }
+      setToast(`${target.name} ko Free plan par set kar diya gaya.`);
+      return;
+    }
+    const chosen = localPlans.find((p) => p.id === planId);
+    if (!chosen) return;
+    const nextPlan = {
+      id: chosen.id,
+      name: chosen.name,
+      discountPercent: Math.max(0, Math.min(100, Number(chosen.discountPercent) || 0)),
+    };
+    const updated = allUsers.map((u) =>
+      u.phone === target.phone ? { ...u, activePlan: nextPlan } : u
+    );
+    persistUsers(updated);
+    if (normalizePhone(user?.phone) === target.phone) {
+      setUser((p) => ({ ...p, activePlan: nextPlan }));
+    }
+    setToast(
+      `${target.name} ko "${nextPlan.name}" (${nextPlan.discountPercent}% OFF) assign ho gaya.`
     );
   };
 
@@ -372,7 +473,11 @@ export default function AdminPanel({
   };
 
   const handleDeleteUser = async (target) => {
-    if (!window.confirm(`${target.name} (${target.phone}) ko permanently delete karein?`)) {
+    if (
+      !window.confirm(
+        `${target.name} (${target.phone}) ko permanently delete karein?`
+      )
+    ) {
       return;
     }
     const clean = normalizePhone(target.phone);
@@ -526,6 +631,11 @@ export default function AdminPanel({
         .adm-overview-split {
           display: grid;
           grid-template-columns: 1fr;
+          gap: 14px;
+        }
+        .adm-plans-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
           gap: 14px;
         }
         @media (min-width: 769px) {
@@ -831,6 +941,151 @@ export default function AdminPanel({
           ))}
         </section>
 
+        {section === "plans" && (
+          <section className="panel stack">
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+              }}
+            >
+              <div>
+                <h3 className="adm-card-title" style={{ margin: 0 }}>
+                  ✨ Manage Premium Plans ({localPlans.length})
+                </h3>
+                <p className="muted" style={{ fontSize: "0.76rem", marginTop: 2 }}>
+                  Yahan kiye gaye naam, price (₹), aur discount (%) changes seedha customer Premium tab par update hote hain.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-dark"
+                onClick={handleAddPlan}
+              >
+                + Add New Plan
+              </button>
+            </div>
+
+            {localPlans.length === 0 ? (
+              <p className="muted">
+                Abhi koi plan nahi hai. Upar "+ Add New Plan" button dabayein.
+              </p>
+            ) : (
+              <div className="adm-plans-grid">
+                {localPlans.map((p) => (
+                  <div
+                    key={p.id}
+                    className="panel stack"
+                    style={{
+                      borderTop: "3px solid #4f46e5",
+                      padding: 15,
+                      background: "#f8fafc",
+                    }}
+                  >
+                    <label>
+                      Plan Name
+                      <input
+                        type="text"
+                        value={p.name || ""}
+                        onChange={(e) =>
+                          handlePlanFieldChange(p.id, "name", e.target.value)
+                        }
+                      />
+                    </label>
+                    <div className="two-col">
+                      <label>
+                        Price (₹)
+                        <input
+                          type="number"
+                          min="0"
+                          value={p.price ?? 0}
+                          onChange={(e) =>
+                            handlePlanFieldChange(
+                              p.id,
+                              "price",
+                              Math.max(0, Number(e.target.value) || 0)
+                            )
+                          }
+                        />
+                      </label>
+                      <label>
+                        Discount (%)
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={p.discountPercent ?? 0}
+                          onChange={(e) =>
+                            handlePlanFieldChange(
+                              p.id,
+                              "discountPercent",
+                              Math.max(
+                                0,
+                                Math.min(100, Number(e.target.value) || 0)
+                              )
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
+                    <label>
+                      Validity / Duration
+                      <input
+                        type="text"
+                        placeholder="e.g. 30 Days"
+                        value={p.validity ?? p.duration ?? ""}
+                        onChange={(e) => {
+                          handlePlanFieldChange(p.id, "validity", e.target.value);
+                          handlePlanFieldChange(p.id, "duration", e.target.value);
+                        }}
+                      />
+                    </label>
+                    <label>
+                      Description / Benefits
+                      <input
+                        type="text"
+                        value={p.desc ?? p.tagline ?? ""}
+                        onChange={(e) => {
+                          handlePlanFieldChange(p.id, "desc", e.target.value);
+                          handlePlanFieldChange(p.id, "tagline", e.target.value);
+                        }}
+                      />
+                    </label>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        marginTop: 4,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="adm-act-teal"
+                        onClick={() =>
+                          setToast(`"${p.name}" plan save ho gaya (₹${p.price}).`)
+                        }
+                      >
+                        💾 Save Plan
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-act-red"
+                        onClick={() => handleDeletePlan(p)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
         {section === "overview" && (
           <div className="adm-overview-split">
             <section className="panel adm-table-card">
@@ -854,7 +1109,9 @@ export default function AdminPanel({
                 </button>
               </div>
               {pendingApprovalsCount === 0 ? (
-                <p className="muted">Abhi koi pending UPI ya plan approval nahi hai.</p>
+                <p className="muted">
+                  Abhi koi pending UPI ya plan approval nahi hai.
+                </p>
               ) : (
                 <div className="adm-table-wrap">
                   <table className="adm-table">
@@ -868,8 +1125,12 @@ export default function AdminPanel({
                     <tbody>
                       {pendingTopups.slice(0, 4).map((r) => (
                         <tr key={r.id}>
-                          <td>{r.userName} ({r.phone})</td>
-                          <td>₹{r.amount} • {r.utr}</td>
+                          <td>
+                            {r.userName} ({r.phone})
+                          </td>
+                          <td>
+                            ₹{r.amount} • {r.utr}
+                          </td>
                           <td>
                             <div className="adm-user-actions">
                               <button
@@ -892,8 +1153,12 @@ export default function AdminPanel({
                       ))}
                       {pendingPlans.slice(0, 4).map((r) => (
                         <tr key={r.id}>
-                          <td>{r.userName} ({r.planName})</td>
-                          <td>₹{r.price} • {r.utr}</td>
+                          <td>
+                            {r.userName} ({r.planName})
+                          </td>
+                          <td>
+                            ₹{r.price} • {r.utr}
+                          </td>
                           <td>
                             <div className="adm-user-actions">
                               <button
@@ -955,7 +1220,9 @@ export default function AdminPanel({
                     <tbody>
                       {orders.slice(0, 5).map((o) => (
                         <tr key={o.id}>
-                          <td><strong>{o.fileName}</strong></td>
+                          <td>
+                            <strong>{o.fileName}</strong>
+                          </td>
                           <td>{o.paymentLabel}</td>
                           <td>{o.status}</td>
                         </tr>
@@ -1057,19 +1324,26 @@ export default function AdminPanel({
                             </span>
                           </td>
                           <td>
-                            <span
-                              style={{
-                                display: "inline-block",
-                                padding: "3px 9px",
-                                borderRadius: 999,
-                                background: u.activePlan ? "#ede9fe" : "#f1f5f9",
-                                color: u.activePlan ? "#5b21b6" : "#475569",
-                                fontSize: "0.71rem",
-                                fontWeight: 700,
-                              }}
+                            <select
+                              value={
+                                localPlans.find(
+                                  (p) =>
+                                    p.id === u.activePlan?.id ||
+                                    p.name === u.activePlan?.name
+                                )?.id || ""
+                              }
+                              onChange={(e) =>
+                                handleAssignSpecificPlan(u, e.target.value)
+                              }
+                              style={{ minWidth: 135, minHeight: 34 }}
                             >
-                              {u.activePlan ? u.activePlan.name : "Free"}
-                            </span>
+                              <option value="">Free</option>
+                              {localPlans.map((pl) => (
+                                <option key={pl.id} value={pl.id}>
+                                  {pl.name} ({pl.discountPercent}% OFF)
+                                </option>
+                              ))}
+                            </select>
                           </td>
                           <td>
                             <div className="adm-user-actions">
