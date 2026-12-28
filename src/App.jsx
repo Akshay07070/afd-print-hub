@@ -1054,20 +1054,168 @@ export default function App() {
         )}
       </main>
 
-      <footer
+            <footer
         style={{
           width: "100%",
           maxWidth: 1180,
-          margin: "0 auto 24px",
-          padding: "12px 20px",
-          textAlign: "center",
-          fontSize: "0.74rem",
-          lineHeight: 1.5,
-          color: "#64748b",
+          margin: "8px auto 28px",
+          padding: "0 20px",
         }}
       >
-        <strong>Disclaimer:</strong> {settings.shopName} ek private self-service print aur utility tool portal hai. Ye kisi sarkari vibhag, UIDAI, NSDL, ya kisi bank/UPI brand se juda nahi hai. Upload ki gayi files aur documents ki zimmedari upload karne wale user ki hoti hai; print ke baad files auto-delete hoti hain.
+        <div
+          style={{
+            background: "linear-gradient(135deg, #03252e 0%, #06414d 60%, #0f766e 100%)",
+            color: "#e2e8f0",
+            borderRadius: 18,
+            padding: "22px 20px 16px",
+            boxShadow: "0 10px 28px rgba(3, 37, 46, 0.16)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 16,
+          }}
+        >
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+              gap: 18,
+              alignItems: "start",
+            }}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <span
+                style={{
+                  width: "fit-content",
+                  padding: "3px 10px",
+                  borderRadius: 999,
+                  background: "rgba(94, 234, 212, 0.14)",
+                  border: "1px solid rgba(94, 234, 212, 0.3)",
+                  color: "#5eead4",
+                  fontSize: "0.66rem",
+                  fontWeight: 800,
+                  letterSpacing: "0.08em",
+                }}
+              >
+                SELF-SERVICE PRINT DESK
+              </span>
+              <strong
+                style={{
+                  fontSize: "1.05rem",
+                  fontWeight: 800,
+                  color: "#ffffff",
+                  letterSpacing: "-0.015em",
+                }}
+              >
+                {user.shopName || settings.shopName}
+              </strong>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: "0.78rem",
+                  lineHeight: 1.5,
+                  color: "rgba(226, 232, 240, 0.82)",
+                }}
+              >
+                Fast passport photo, ID card A4 layout, PDF utilities, aur QR counter print queue.
+              </p>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <span
+                style={{
+                  fontSize: "0.7rem",
+                  fontWeight: 800,
+                  letterSpacing: "0.07em",
+                  color: "#99f6e4",
+                  textTransform: "uppercase",
+                }}
+              >
+                Quick Links
+              </span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {NAV_ITEMS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      goToTab(item.id);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    style={{
+                      border: "1px solid rgba(255, 255, 255, 0.18)",
+                      background: "rgba(255, 255, 255, 0.08)",
+                      color: "#f8fafc",
+                      borderRadius: 999,
+                      padding: "5px 11px",
+                      fontSize: "0.73rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <span
+                style={{
+                  fontSize: "0.7rem",
+                  fontWeight: 800,
+                  letterSpacing: "0.07em",
+                  color: "#99f6e4",
+                  textTransform: "uppercase",
+                }}
+              >
+                Privacy &amp; Auto-Delete
+              </span>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: "0.77rem",
+                  lineHeight: 1.5,
+                  color: "rgba(226, 232, 240, 0.84)",
+                }}
+              >
+                Completed print jobs timer ke baad local aur cloud queue se automatically delete ho jati hain.
+              </p>
+              <span
+                style={{
+                  fontSize: "0.72rem",
+                  color: "#5eead4",
+                  fontWeight: 700,
+                }}
+              >
+                ● UPI: {user.upiId || activeUpiId}
+              </span>
+            </div>
+          </div>
+
+          <div
+            style={{
+              paddingTop: 12,
+              borderTop: "1px solid rgba(255, 255, 255, 0.14)",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              fontSize: "0.71rem",
+              lineHeight: 1.45,
+              color: "rgba(203, 213, 225, 0.88)",
+            }}
+          >
+            <span>
+              <strong>Disclaimer:</strong> Ye ek private utility aur print portal hai; kisi sarkari vibhag, UIDAI, NSDL, ya bank/UPI brand se juda nahi hai. Upload ki gayi files ki zimmedari user ki hai.
+            </span>
+            <span style={{ fontWeight: 700, color: "#ffffff", whiteSpace: "nowrap" }}>
+              © {new Date().getFullYear()} {settings.shopName}
+            </span>
+          </div>
+        </div>
       </footer>
+
 
       <ToolWorkbenchModal
         activeTool={activeTool}
