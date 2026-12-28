@@ -36,6 +36,68 @@ const NAV_ITEMS = [
   { id: "premium", label: "✨ Premium Plans" },
 ];
 
+const SYNC_DB_URL = String(import.meta.env.VITE_FIREBASE_DB_URL || "")
+  .trim()
+  .replace(/\/+$/, "");
+
+async function syncMemberToCloud(record) {
+  const cleanPhone = String(record?.phone || "").replace(/\D/g, "").slice(-10);
+  if (
+    !SYNC_DB_URL ||
+    !/^https:\/\//i.test(SYNC_DB_URL) ||
+    cleanPhone.length !== 10
+  ) {
+    return;
+  }
+  try {
+    let token = "";
+    try {
+      const auto = JSON.parse(
+        sessionStorage.getItem("afd_v5_auto_cloud") || "null"
+      );
+      const fb = JSON.parse(sessionStorage.getItem("afd_v5_fb_auth") || "null");
+      token = auto?.idToken || fb?.idToken || "";
+    } catch {
+      token = "";
+    }
+    const base = `${SYNC_DB_URL}/users/${encodeURIComponent(cleanPhone)}.json`;
+    const url = token ? `${base}?auth=${encodeURIComponent(token)}` : base;
+    await fetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: record.id || `u-${cleanPhone}`,
+        name: record.name || `Member ${cleanPhone.slice(-4)}`,
+        phone: cleanPhone,
+        shopName: record.shopName || "",
+        upiId: record.upiId || "",
+        bwRate: Number(record.bwRate) || 2,
+        colorRate: Number(record.colorRate) || 10,
+        wallet: Number(record.wallet) || 0,
+        trialsUsed: Number(record.trialsUsed) || 0,
+        trialsMax: Number(record.trialsMax) || 2,
+        activePlan: record.activePlan || null,
+        lastLoginAt: Date.now(),
+      }),
+    });
+  } catch {
+    // localStorage fallback pehle se saved hai
+  }
+}
+
+function unmarkDeletedPhone(cleanPhone) {
+  try {
+    const raw = JSON.parse(localStorage.getItem("afd_v5_deleted_users") || "[]");
+    if (!Array.isArray(raw)) return;
+    const next = raw.filter(
+      (p) => String(p || "").replace(/\D/g, "").slice(-10) !== cleanPhone
+    );
+    localStorage.setItem("afd_v5_deleted_users", JSON.stringify(next));
+  } catch {
+    // ignore storage error
+  }
+}
+
 export default function App() {
   const isAdmin = window.location.pathname.startsWith("/admin");
   const isQrPrint = window.location.pathname.startsWith("/qr-print");
@@ -56,10 +118,14 @@ export default function App() {
   const [loginPhone, setLoginPhone] = useState("");
   const [loginError, setLoginError] = useState("");
 
-  const [tools, setTools] = useState(() => readStore("afd_v5_tools", INITIAL_TOOLS));
+  const [tools, setTools] = useState(() =>
+    readStore("afd_v5_tools", INITIAL_TOOLS)
+  );
   const [plans] = useState(() => readStore("afd_v5_plans", INITIAL_PLANS));
   const [orders, setOrders] = useState(() => readStore("afd_v5_orders", []));
-  const [walletLogs, setWalletLogs] = useState(() => readStore("afd_v5_logs", []));
+  const [walletLogs, setWalletLogs] = useState(() =>
+    readStore("afd_v5_logs", [])
+  );
   const [topupRequests, setTopupRequests] = useState(() =>
     readStore("afd_v5_topup_reqs", [])
   );
@@ -205,7 +271,7 @@ export default function App() {
           return [...cloudRows, ...localOnly];
         });
         if (isAdmin || tab === "shop") playBeep();
-      });
+      }, user.phone);
       unsubCloudPlans = subscribeCloudPlanRequests((cloudReqs) => {
         if (!cloudReqs.length) return;
         setPlanRequests((prev) => {
@@ -222,22 +288,40 @@ export default function App() {
       unsubCloudOrders();
       unsubCloudPlans();
     };
-  }, [isAdmin, tab]);
+  }, [isAdmin, tab, user.phone]);
 
-  useEffect(() => localStorage.setItem("afd_v5_user", JSON.stringify(user)), [user]);
   useEffect(
-    () => localStorage.setItem("afd_v5_customer_auth", JSON.stringify(isCustomerLoggedIn)),
+    () => localStorage.setItem("afd_v5_user", JSON.stringify(user)),
+    [user]
+  );
+  useEffect(
+    () =>
+      localStorage.setItem(
+        "afd_v5_customer_auth",
+        JSON.stringify(isCustomerLoggedIn)
+      ),
     [isCustomerLoggedIn]
   );
-  useEffect(() => localStorage.setItem("afd_v5_tools", JSON.stringify(tools)), [tools]);
-  useEffect(() => localStorage.setItem("afd_v5_orders", JSON.stringify(orders)), [orders]);
-  useEffect(() => localStorage.setItem("afd_v5_logs", JSON.stringify(walletLogs)), [walletLogs]);
   useEffect(
-    () => localStorage.setItem("afd_v5_topup_reqs", JSON.stringify(topupRequests)),
+    () => localStorage.setItem("afd_v5_tools", JSON.stringify(tools)),
+    [tools]
+  );
+  useEffect(
+    () => localStorage.setItem("afd_v5_orders", JSON.stringify(orders)),
+    [orders]
+  );
+  useEffect(
+    () => localStorage.setItem("afd_v5_logs", JSON.stringify(walletLogs)),
+    [walletLogs]
+  );
+  useEffect(
+    () =>
+      localStorage.setItem("afd_v5_topup_reqs", JSON.stringify(topupRequests)),
     [topupRequests]
   );
   useEffect(
-    () => localStorage.setItem("afd_v5_plan_reqs", JSON.stringify(planRequests)),
+    () =>
+      localStorage.setItem("afd_v5_plan_reqs", JSON.stringify(planRequests)),
     [planRequests]
   );
   useEffect(
@@ -253,9 +337,9 @@ export default function App() {
   const buildUpiUrl = (amount, note) =>
     `upi://pay?pa=${encodeURIComponent(activeUpiId)}&pn=${encodeURIComponent(
       settings.shopName
-    )}&am=${Math.max(1, Number(amount) || 1).toFixed(2)}&cu=INR&tn=${encodeURIComponent(
-      note
-    )}`;
+    )}&am=${Math.max(1, Number(amount) || 1).toFixed(
+      2
+    )}&cu=INR&tn=${encodeURIComponent(note)}`;
 
   const handleCopyUpi = () => {
     navigator.clipboard?.writeText(activeUpiId);
@@ -308,7 +392,11 @@ export default function App() {
   };
 
   function handleSaveShopProfile(profile) {
-    setUser((p) => ({ ...p, ...profile }));
+    setUser((p) => {
+      const merged = { ...p, ...profile };
+      syncMemberToCloud(merged);
+      return merged;
+    });
     setManagedUsers((prev) =>
       prev.map((u) => (u.phone === user.phone ? { ...u, ...profile } : u))
     );
@@ -325,7 +413,9 @@ export default function App() {
       (u) => String(u.phone || "").replace(/\D/g, "") === cleanPhone
     );
     if (!existing) {
-      setLoginError("Ye number registered nahi hai. Upar Register tab par click karein.");
+      setLoginError(
+        "Ye number registered nahi hai. Upar Register tab par click karein."
+      );
       return;
     }
 
@@ -335,6 +425,8 @@ export default function App() {
     }
 
     setLoginError("");
+    unmarkDeletedPhone(cleanPhone);
+    syncMemberToCloud(existing);
     const left = Math.max(0, existing.trialsMax - existing.trialsUsed);
     setUser({
       name: existing.name,
@@ -345,7 +437,9 @@ export default function App() {
       upiId: existing.upiId || "",
       bwRate: existing.bwRate || 2,
       colorRate: existing.colorRate || 10,
-      activePlan: existing.activePlan || (user.phone === existing.phone ? user.activePlan : null),
+      activePlan:
+        existing.activePlan ||
+        (user.phone === existing.phone ? user.activePlan : null),
     });
     setIsCustomerLoggedIn(true);
     goToTab("home");
@@ -376,7 +470,9 @@ export default function App() {
       (u) => String(u.phone || "").replace(/\D/g, "") === cleanPhone
     );
     if (already) {
-      setLoginError("Ye mobile number pehle se registered hai. Login tab use karein.");
+      setLoginError(
+        "Ye mobile number pehle se registered hai. Login tab use karein."
+      );
       return;
     }
 
@@ -397,6 +493,8 @@ export default function App() {
 
     setLoginError("");
     setManagedUsers((prev) => [newRecord, ...prev]);
+    unmarkDeletedPhone(cleanPhone);
+    syncMemberToCloud(newRecord);
     setUser({
       name: cleanName,
       phone: cleanPhone,
@@ -444,9 +542,11 @@ export default function App() {
       let paymentLabel = `UPI ₹${price}`;
 
       if (payUsing === "trial") {
-        if (user.trialsLeft <= 0) throw new Error("Free trials khatam ho chuke hain.");
+        if (user.trialsLeft <= 0)
+          throw new Error("Free trials khatam ho chuke hain.");
       } else if (payUsing === "wallet") {
-        if (user.wallet < price) throw new Error("Wallet balance kam hai. Add Money karein.");
+        if (user.wallet < price)
+          throw new Error("Wallet balance kam hai. Add Money karein.");
       } else if (payUsing === "upi" && price > 0) {
         const cleanUtr = utrRef.replace(/\D/g, "");
         if (cleanUtr.length !== 12) {
@@ -684,9 +784,9 @@ export default function App() {
     const buildQrPrintUpiUrl = (amount, note) =>
       `upi://pay?pa=${encodeURIComponent(effectiveUpi)}&pn=${encodeURIComponent(
         effectiveShop
-      )}&am=${Math.max(1, Number(amount) || 1).toFixed(2)}&cu=INR&tn=${encodeURIComponent(
-        note
-      )}`;
+      )}&am=${Math.max(1, Number(amount) || 1).toFixed(
+        2
+      )}&cu=INR&tn=${encodeURIComponent(note)}`;
 
     return (
       <QrPrintPage
@@ -792,10 +892,18 @@ export default function App() {
         </div>
 
         <div className="top-actions">
-          <button type="button" className="btn-amber" onClick={() => goToTab("wallet")}>
+          <button
+            type="button"
+            className="btn-amber"
+            onClick={() => goToTab("wallet")}
+          >
             + Add Money
           </button>
-          <button type="button" className="btn-purple" onClick={() => goToTab("premium")}>
+          <button
+            type="button"
+            className="btn-purple"
+            onClick={() => goToTab("premium")}
+          >
             ✦ Premium
           </button>
           <button
@@ -814,7 +922,10 @@ export default function App() {
       </header>
 
       {menuOpen && (
-        <div className="mobile-drawer-backdrop" onClick={() => setMenuOpen(false)}>
+        <div
+          className="mobile-drawer-backdrop"
+          onClick={() => setMenuOpen(false)}
+        >
           <nav
             className="mobile-drawer"
             aria-label="Mobile menu"
@@ -831,10 +942,18 @@ export default function App() {
               </button>
             ))}
             <div className="mobile-drawer-divider" />
-            <button type="button" className="btn-amber" onClick={() => goToTab("wallet")}>
+            <button
+              type="button"
+              className="btn-amber"
+              onClick={() => goToTab("wallet")}
+            >
               + Add Money (₹{user.wallet})
             </button>
-            <button type="button" className="btn-purple" onClick={() => goToTab("premium")}>
+            <button
+              type="button"
+              className="btn-purple"
+              onClick={() => goToTab("premium")}
+            >
               ✦ Premium Plans
             </button>
             <button
@@ -903,6 +1022,7 @@ export default function App() {
             orders={orders}
             setOrders={setOrders}
             onSaveShopProfile={handleSaveShopProfile}
+            onOpenPremium={() => goToTab("premium")}
           />
         )}
 
