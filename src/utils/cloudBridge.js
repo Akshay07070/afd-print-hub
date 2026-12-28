@@ -3,6 +3,18 @@
   .replace(/\/+$/, "");
 const API_KEY = String(import.meta.env.VITE_FIREBASE_API_KEY || "").trim();
 
+const SIGN_IN_ENDPOINT = [
+  "https://googleapis.com",
+  "v1",
+  "accounts:signInWithPassword",
+].join("/");
+
+const REFRESH_ENDPOINT = [
+  "https://googleapis.com",
+  "v1",
+  "token",
+].join("/");
+
 const AUTH_SESSION_KEY = "afd_v5_fb_auth";
 const MAX_INLINE_FILE_BYTES = 6 * 1024 * 1024;
 
@@ -52,20 +64,16 @@ export async function signInCloudAdmin(email, password) {
   if (!API_KEY) {
     throw new Error("VITE_FIREBASE_API_KEY set nahi hai.");
   }
-  const res = await fetch(
-    `https://googleapis.com{encodeURIComponent(
-      API_KEY
-    )}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: String(email || "").trim(),
-        password: String(password || ""),
-        returnSecureToken: true,
-      }),
-    }
-  );
+  const url = `${SIGN_IN_ENDPOINT}?key=${encodeURIComponent(API_KEY)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: String(email || "").trim(),
+      password: String(password || ""),
+      returnSecureToken: true,
+    }),
+  });
   const data = await res.json();
   if (!res.ok || !data?.idToken) {
     throw new Error(data?.error?.message || "Invalid email ya password.");
@@ -89,18 +97,14 @@ async function getValidIdToken() {
   }
   if (!API_KEY || !session.refreshToken) return "";
   try {
-    const res = await fetch(
-      `https://googleapis.com{encodeURIComponent(
-        API_KEY
+    const url = `${REFRESH_ENDPOINT}?key=${encodeURIComponent(API_KEY)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(
+        session.refreshToken
       )}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(
-          session.refreshToken
-        )}`,
-      }
-    );
+    });
     const data = await res.json();
     if (!res.ok || !data?.id_token) return "";
     const next = {
@@ -157,8 +161,12 @@ export async function pushCloudPrintOrder(order, rawFile) {
 
 export async function deleteCloudPrintOrder(orderId) {
   if (!isCloudEnabled() || !orderId) return false;
+  const token = await getValidIdToken();
+  if (!token) return false;
   try {
-    const url = await buildAuthedUrl(`print_orders/${encodeURIComponent(orderId)}`);
+    const url = `${DB_URL}/print_orders/${encodeURIComponent(
+      orderId
+    )}.json?auth=${encodeURIComponent(token)}`;
     const res = await fetch(url, { method: "DELETE" });
     return res.ok;
   } catch {
@@ -173,7 +181,9 @@ export function subscribeCloudPrintOrders(onData) {
 
   const poll = async () => {
     try {
-      const url = await buildAuthedUrl("print_orders");
+      const token = await getValidIdToken();
+      if (!token || !active) return;
+      const url = `${DB_URL}/print_orders.json?auth=${encodeURIComponent(token)}`;
       const res = await fetch(url);
       if (!res.ok || !active) return;
       const rows = normalizeRows(await res.json());
@@ -217,7 +227,9 @@ export function subscribeCloudPlanRequests(onData) {
 
   const poll = async () => {
     try {
-      const url = await buildAuthedUrl("plan_requests");
+      const token = await getValidIdToken();
+      if (!token || !active) return;
+      const url = `${DB_URL}/plan_requests.json?auth=${encodeURIComponent(token)}`;
       const res = await fetch(url);
       if (!res.ok || !active) return;
       const rows = normalizeRows(await res.json());
@@ -241,9 +253,11 @@ export function subscribeCloudPlanRequests(onData) {
 
 export async function updateCloudPlanStatus(cloudDocId, status) {
   if (!isCloudEnabled() || !cloudDocId) return null;
-  const url = await buildAuthedUrl(
-    `plan_requests/${encodeURIComponent(cloudDocId)}`
-  );
+  const token = await getValidIdToken();
+  if (!token) return null;
+  const url = `${DB_URL}/plan_requests/${encodeURIComponent(
+    cloudDocId
+  )}.json?auth=${encodeURIComponent(token)}`;
   const res = await fetch(url, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
