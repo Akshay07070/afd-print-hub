@@ -11,6 +11,7 @@ const ADMIN_TABS = [
 
 const ADMIN_PIN_STORAGE_KEY = "afd_v5_admin_pin";
 const ADMIN_AUTH_SESSION_KEY = "afd_v5_admin_unlocked";
+const DELETED_USERS_KEY = "afd_v5_deleted_users";
 const DEFAULT_ADMIN_PIN = String(import.meta.env.VITE_ADMIN_PIN || "1234").trim();
 const DB_URL = String(import.meta.env.VITE_FIREBASE_DB_URL || "")
   .trim()
@@ -20,12 +21,29 @@ function normalizePhone(phone) {
   return String(phone || "").replace(/\D/g, "").slice(-10);
 }
 
-function mergeUserLists(lists) {
+function readDeletedPhones() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DELETED_USERS_KEY) || "[]");
+    return new Set(Array.isArray(raw) ? raw.map(normalizePhone).filter(Boolean) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDeletedPhones(phoneSet) {
+  try {
+    localStorage.setItem(DELETED_USERS_KEY, JSON.stringify(Array.from(phoneSet)));
+  } catch {
+    // ignore storage error
+  }
+}
+
+function mergeUserLists(lists, deletedSet = new Set()) {
   const byPhone = new Map();
   lists.flat().forEach((raw) => {
     if (!raw || typeof raw !== "object") return;
     const cleanPhone = normalizePhone(raw.phone);
-    if (!cleanPhone) return;
+    if (!cleanPhone || deletedSet.has(cleanPhone)) return;
     const prev = byPhone.get(cleanPhone) || {};
     const maxT = Number(raw.trialsMax ?? prev.trialsMax ?? 2) || 2;
     const usedT =
@@ -46,13 +64,13 @@ function mergeUserLists(lists) {
         raw.wallet !== undefined ? Number(raw.wallet) || 0 : Number(prev.wallet) || 0,
       trialsMax: maxT,
       trialsUsed: usedT,
-      activePlan: raw.activePlan ?? prev.activePlan ?? null,
+      activePlan: raw.activePlan !== undefined ? raw.activePlan : prev.activePlan ?? null,
     });
   });
   return Array.from(byPhone.values());
 }
 
-function readLocalRegisteredUsers(currentUser) {
+function readLocalRegisteredUsers(currentUser, deletedSet) {
   let storedUsers = [];
   let storedCurrent = null;
   try {
@@ -67,11 +85,14 @@ function readLocalRegisteredUsers(currentUser) {
   } catch {
     storedCurrent = null;
   }
-  return mergeUserLists([
-    storedUsers,
-    storedCurrent ? [storedCurrent] : [],
-    currentUser ? [currentUser] : [],
-  ]);
+  return mergeUserLists(
+    [
+      storedUsers,
+      storedCurrent ? [storedCurrent] : [],
+      currentUser ? [currentUser] : [],
+    ],
+    deletedSet
+  );
 }
 
 function getCloudAuthToken() {
@@ -117,16 +138,29 @@ export default function AdminPanel({
   const [pinError, setPinError] = useState("");
   const [newPinDraft, setNewPinDraft] = useState("");
 
-  const [section, setSection] = useState("overview");
+  const [section, setSection] = useState("users");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [userQuery, setUserQuery] = useState("");
   const [toast, setToast] = useState("");
+  const [deletedTick, setDeletedTick] = useState(0);
+
+  const deletedSet = readDeletedPhones();
+
+  const persistUsers = (nextList) => {
+    setManagedUsers(nextList);
+    try {
+      localStorage.setItem("afd_v5_users", JSON.stringify(nextList));
+    } catch {
+      // ignore storage error
+    }
+  };
 
   const syncRegisteredMembers = async (showFeedback = false) => {
-    const localMerged = mergeUserLists([
-      managedUsers,
-      readLocalRegisteredUsers(user),
-    ]);
+    const latestDeleted = readDeletedPhones();
+    const localMerged = mergeUserLists(
+      [managedUsers, readLocalRegisteredUsers(user, latestDeleted)],
+      latestDeleted
+    );
 
     let cloudUsers = [];
     if (DB_URL && /^https:\/\//i.test(DB_URL)) {
@@ -150,15 +184,8 @@ export default function AdminPanel({
       }
     }
 
-    const finalUsers = mergeUserLists([localMerged, cloudUsers]);
-    if (finalUsers.length !== managedUsers.length || cloudUsers.length > 0) {
-      setManagedUsers(finalUsers);
-      try {
-        localStorage.setItem("afd_v5_users", JSON.stringify(finalUsers));
-      } catch {
-        // ignore storage quota error
-      }
-    }
+    const finalUsers = mergeUserLists([localMerged, cloudUsers], latestDeleted);
+    persistUsers(finalUsers);
     if (showFeedback) {
       setToast(`Sync complete: ${finalUsers.length} registered member(s).`);
     }
@@ -174,7 +201,7 @@ export default function AdminPanel({
       }
     };
     window.addEventListener("storage", onStorage);
-    const timer = setInterval(() => syncRegisteredMembers(false), 4000);
+    const timer = setInterval(() => syncRegisteredMembers(false), 3000);
 
     return () => {
       window.removeEventListener("storage", onStorage);
@@ -257,7 +284,10 @@ export default function AdminPanel({
     );
   }
 
-  const allUsers = mergeUserLists([managedUsers, readLocalRegisteredUsers(user)]);
+  const allUsers = mergeUserLists(
+    [managedUsers, readLocalRegisteredUsers(user, deletedSet)],
+    deletedSet
+  );
   const pendingTopups = topupRequests.filter(
     (r) => r.status === "Pending Verification"
   );
@@ -292,16 +322,22 @@ export default function AdminPanel({
     setDrawerOpen(false);
   };
 
-  const handleGrantPlan = (target) => {
-    const planObj = { name: "Pro Plan", discountPercent: 20 };
+  const handleTogglePremium = (target) => {
+    const nextPlan = target.activePlan
+      ? null
+      : { name: "Premium Plan", discountPercent: 20 };
     const updated = allUsers.map((u) =>
-      u.phone === target.phone ? { ...u, activePlan: planObj } : u
+      u.phone === target.phone ? { ...u, activePlan: nextPlan } : u
     );
-    setManagedUsers(updated);
+    persistUsers(updated);
     if (normalizePhone(user?.phone) === target.phone) {
-      setUser((p) => ({ ...p, activePlan: planObj }));
+      setUser((p) => ({ ...p, activePlan: nextPlan }));
     }
-    setToast(`${target.name} ko Pro Plan (20% OFF) grant ho gaya.`);
+    setToast(
+      nextPlan
+        ? `${target.name} (${target.phone}) ko Premium Plan de diya gaya.`
+        : `${target.name} (${target.phone}) ka Premium Plan hata diya gaya.`
+    );
   };
 
   const handleAddWallet = (target) => {
@@ -316,7 +352,7 @@ export default function AdminPanel({
         ? { ...u, wallet: (Number(u.wallet) || 0) + amt }
         : u
     );
-    setManagedUsers(updated);
+    persistUsers(updated);
     if (normalizePhone(user?.phone) === target.phone) {
       setUser((p) => ({ ...p, wallet: (Number(p.wallet) || 0) + amt }));
     }
@@ -328,19 +364,49 @@ export default function AdminPanel({
     const updated = allUsers.map((u) =>
       u.phone === target.phone ? { ...u, trialsUsed: 0 } : u
     );
-    setManagedUsers(updated);
+    persistUsers(updated);
     if (normalizePhone(user?.phone) === target.phone) {
       setUser((p) => ({ ...p, trialsLeft: maxTrials }));
     }
     setToast(`${target.name} ke free trials reset (${maxTrials}) ho gaye.`);
   };
 
-  const handleDeleteUser = (target) => {
-    if (!window.confirm(`${target.name} (${target.phone}) ko delete karein?`)) {
+  const handleDeleteUser = async (target) => {
+    if (!window.confirm(`${target.name} (${target.phone}) ko permanently delete karein?`)) {
       return;
     }
-    setManagedUsers(allUsers.filter((u) => u.phone !== target.phone));
-    setToast(`${target.name} remove ho gaya.`);
+    const clean = normalizePhone(target.phone);
+    const nextDeleted = readDeletedPhones();
+    nextDeleted.add(clean);
+    saveDeletedPhones(nextDeleted);
+
+    const remaining = allUsers.filter((u) => u.phone !== clean);
+    persistUsers(remaining);
+
+    if (normalizePhone(user?.phone) === clean) {
+      try {
+        localStorage.removeItem("afd_v5_user");
+        localStorage.setItem("afd_v5_customer_auth", JSON.stringify(false));
+      } catch {
+        // ignore
+      }
+      setUser((p) => ({ ...p, phone: "", activePlan: null }));
+    }
+
+    if (DB_URL && /^https:\/\//i.test(DB_URL)) {
+      try {
+        const token = getCloudAuthToken();
+        const url = token
+          ? `${DB_URL}/users/${encodeURIComponent(clean)}.json?auth=${encodeURIComponent(token)}`
+          : `${DB_URL}/users/${encodeURIComponent(clean)}.json`;
+        await fetch(url, { method: "DELETE" });
+      } catch {
+        // ignore cloud delete error
+      }
+    }
+
+    setDeletedTick((t) => t + 1);
+    setToast(`${target.name} (${clean}) permanently delete ho gaya.`);
   };
 
   const handleSaveSettings = (e) => {
@@ -365,7 +431,7 @@ export default function AdminPanel({
     ADMIN_TABS.find((t) => t.id === section)?.label || "Admin Console";
 
   return (
-    <div className="adm-shell">
+    <div className="adm-shell" data-deleted-tick={deletedTick}>
       <style>{`
         .adm-shell {
           min-height: 100dvh;
@@ -942,7 +1008,7 @@ export default function AdminPanel({
                   {filteredUsers.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="muted">
-                        Koi matching user ya dukan nahi mili.
+                        Koi matching user ya dukan nahi mili. Register aur Admin dono ek hi domain par kholein.
                       </td>
                     </tr>
                   ) : (
@@ -1009,10 +1075,12 @@ export default function AdminPanel({
                             <div className="adm-user-actions">
                               <button
                                 type="button"
-                                className="adm-act-teal"
-                                onClick={() => handleGrantPlan(u)}
+                                className={
+                                  u.activePlan ? "adm-act-amber" : "adm-act-teal"
+                                }
+                                onClick={() => handleTogglePremium(u)}
                               >
-                                Grant Plan
+                                {u.activePlan ? "Remove Premium" : "Give Premium"}
                               </button>
                               <button
                                 type="button"
