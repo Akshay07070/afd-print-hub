@@ -284,7 +284,7 @@ export default function CustomerAuth({
     textAlign: "center",
   }}
 >
-  <strong>Disclaimer:</strong> Ye ek private print aur utility tool portal hai; kisi sarkari vibhag, UIDAI, NSDL, ya bank/UPI brand se juda nahi hai.
+  <strong>Disclaimer:</strong> Ye ek private print aur utility tool portal hai; kisi sarkari vibhag, official ID authorities, tax card authorities, ya bank/UPI brand se juda nahi hai.
 </p>
 
       </form>

@@ -17,7 +17,7 @@ export const CONFIG = {
     label: "SPONSORED",
     title: "Online Janseva Kendra",
     subtitle:
-      "PAN Card, Aadhaar Print, Passport Photo, Online Form & Color Printing - Best Rates!",
+      "Tax ID Card, Photo ID Print, Passport Photo, Online Form & Color Printing - Best Rates!",
     contactPhone: "8007682488",
   },
 };
@@ -30,7 +30,7 @@ export const INITIAL_SETTINGS = {
   sponsorEnabled: true,
   sponsorTitle: CONFIG.sponsored.title,
   sponsorSubtitle: CONFIG.sponsored.subtitle,
-  sponsorLink: "https://whatsapp.com",
+  sponsorLink: "https://Message App.com",
   sponsorImageUrl: "",
   adsenseEnabled: false,
   adsenseClient: "ca-pub-XXXXXXXXXXXXXXXX",
@@ -85,7 +85,7 @@ export const INITIAL_TOOLS = [
   { id: "splitPdf", icon: "📄", title: "Split PDF", desc: "Extract first page from PDF", price: 20, category: "pdf", trial: true, enabled: true },
   { id: "compressPdf", icon: "📉", title: "Compress PDF", desc: "Optimize and compress PDF file", price: 20, category: "pdf", trial: true, enabled: true },
   { id: "idCardPrint", icon: "🆔", title: "ID Card Print", desc: "Front + Back auto/free crop on A4 sheet", price: 20, category: "idcard", trial: true, enabled: true },
-  { id: "panEditor", icon: "💳", title: "PAN Size Editor", desc: "Photo, sign, doc & PDF editor", price: 20, category: "exam", trial: true, enabled: true },
+  { id: "panEditor", icon: "💳", title: "Form ID Size Editor", desc: "Photo, sign, doc & PDF editor", price: 20, category: "exam", trial: true, enabled: true },
 ];
 
 export const INITIAL_PLANS = [
@@ -105,7 +105,7 @@ export const INITIAL_PLANS = [
     validity: "90 Days",
     discountPercent: 35,
     badge: "Best Value",
-    perks: ["35% off on Passport Photo, PDF & ID tools", "15 extra free tool trials", "Priority WhatsApp & QR print queue"],
+    perks: ["35% off on Passport Photo, PDF & ID tools", "15 extra free tool trials", "Priority Message App & QR print queue"],
   },
   {
     id: "office",

@@ -387,7 +387,7 @@ export default function IdCardA4Maker({ shopName = "AFD Print Hub" }) {
       <div>
         <h2>🪪 Multi ID Card A4 Sheet Maker (PDF Password + Free Crop)</h2>
         <p className="muted">
-          Sirf upload kiye gaye Front/Back hi A4 par aayenge (khali box nahi dikhega). Password wala e-Aadhaar/PAN PDF bhi yahin unlock aur free crop kar sakte hain.
+          Sirf upload kiye gaye Front/Back hi A4 par aayenge (khali box nahi dikhega). Password wala e-Photo ID/Form ID PDF bhi yahin unlock aur free crop kar sakte hain.
         </p>
       </div>
 

@@ -60,11 +60,11 @@ export default function ToolWorkbenchModal({
 
         {activeTool.id === "panEditor" && (
           <label className="mt-8">
-            PAN Preset Chunein
+            Form ID Preset Chunein
             <select value={panMode} onChange={(e) => setPanMode(e.target.value)}>
-              <option value="photo">PAN Photo (213 × 213 px)</option>
-              <option value="sign">PAN Signature (400 × 200 px)</option>
-              <option value="doc-pdf">PAN Document PDF (Compressed)</option>
+              <option value="photo">Form ID Photo (213 × 213 px)</option>
+              <option value="sign">Form ID Signature (400 × 200 px)</option>
+              <option value="doc-pdf">Form ID Document PDF (Compressed)</option>
             </select>
           </label>
         )}

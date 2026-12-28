@@ -2,7 +2,7 @@ const CATEGORIES = [
   { id: "all", label: "All Tools" },
   { id: "photo", label: "Photo & ID" },
   { id: "pdf", label: "PDF Tools" },
-  { id: "pan", label: "PAN & Exam" },
+  { id: "Form ID", label: "Exam & Form" },
 ];
 
 const getCategoryMatch = (toolCat, selectedCat) => {
@@ -15,8 +15,8 @@ const getCategoryMatch = (toolCat, selectedCat) => {
   if (selectedCat === "pdf") {
     return c.includes("pdf") || c.includes("doc");
   }
-  if (selectedCat === "pan") {
-    return c.includes("pan") || c.includes("exam") || c.includes("form");
+  if (selectedCat === "Form ID") {
+    return c.includes("Form ID") || c.includes("exam") || c.includes("form");
   }
   return false;
 };
@@ -52,7 +52,7 @@ export default function ToolsSection({
       >
         <input
           type="search"
-          placeholder="Search tools (passport, crop, compress, PDF, PAN)..."
+          placeholder="Search tools (passport, crop, compress, PDF, Form ID)..."
           value={search}
           onChange={(e) => setSearch?.(e.target.value)}
           style={{

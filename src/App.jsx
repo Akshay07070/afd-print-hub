@@ -1317,7 +1317,7 @@ export default function App() {
             }}
           >
             <span>
-              <strong>Disclaimer:</strong> Ye ek private utility aur print portal hai; kisi sarkari vibhag, UIDAI, NSDL, ya bank/UPI brand se juda nahi hai. Upload ki gayi files ki zimmedari user ki hai.
+              <strong>Disclaimer:</strong> Ye ek private utility aur print portal hai; kisi sarkari vibhag, official ID authorities, tax card authorities, ya bank/UPI brand se juda nahi hai. Upload ki gayi files ki zimmedari user ki hai.
             </span>
             <span
               style={{

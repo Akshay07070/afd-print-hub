@@ -487,7 +487,7 @@ export default function ShopDeskSection({
             rel="noreferrer"
             className="upi-link"
           >
-            📲 WhatsApp Hisab
+            📲 Share Daily Hisab
           </a>
         </div>
       </section>

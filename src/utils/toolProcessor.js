@@ -426,7 +426,7 @@ export async function runTool(toolId, files, opts = {}) {
               return c;
             }),
           ];
-    return bytesToPdfOutput(await canvasesToPdfBytes(canvases, 0.55, false), "AFD-PAN-Document.pdf");
+    return bytesToPdfOutput(await canvasesToPdfBytes(canvases, 0.55, false), "AFD-Form ID-Document.pdf");
   }
 
   const img = await loadImg(list[0]);
@@ -440,7 +440,7 @@ export async function runTool(toolId, files, opts = {}) {
   drawCover(ctx, img, 0, 0, w, h);
   return toFileOutput(
     canvas,
-    isSign ? "AFD-PAN-Sign-400x200.jpg" : "AFD-PAN-Photo-213x213.jpg",
+    isSign ? "AFD-Form ID-Sign-400x200.jpg" : "AFD-Form ID-Photo-213x213.jpg",
     0.8
   );
 }
