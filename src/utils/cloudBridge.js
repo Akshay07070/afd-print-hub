@@ -1,5 +1,5 @@
 ﻿const FALLBACK_DB_URL =
-  "https://<project-id>-default-rtdb.asia-southeast1.firebasedatabase.app";
+  "https://afdprinthub-default-rtdb.asia-southeast1.firebasedatabase.app";
 
 const DB_URL = String(import.meta.env.VITE_FIREBASE_DB_URL || FALLBACK_DB_URL)
   .trim()
@@ -160,11 +160,7 @@ function fileToUploadDataUrl(file) {
 }
 
 export function isCloudEnabled() {
-  return Boolean(
-    DB_URL &&
-      /^https:\/\//i.test(DB_URL) &&
-      !DB_URL.includes("<project-id>")
-  );
+  return Boolean(DB_URL && /^https:\/\//i.test(DB_URL));
 }
 
 export async function pushCloudPrintOrder(order, rawFile) {
