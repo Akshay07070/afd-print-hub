@@ -45,7 +45,6 @@ export function markOrderDeleted(orderId) {
 export function deduplicateOrders(list) {
   const deleted = readDeletedOrderIds();
   const seenIds = new Set();
-  const seenFingerprints = new Map();
   const result = [];
 
   for (const item of list || []) {
@@ -53,38 +52,65 @@ export function deduplicateOrders(list) {
     const id = String(item.id);
     if (deleted.has(id) || seenIds.has(id)) continue;
     seenIds.add(id);
-
-    const fp = [
-      cleanShopKey(item.ownerPhone),
-      String(item.fileName || "").trim().toLowerCase(),
-      Number(item.pages) || 1,
-      Number(item.copies) || 1,
-    ].join("|");
-
-    const ts = Number(item.createdAt) || 0;
-    const prevTs = seenFingerprints.get(fp);
-    if (prevTs !== undefined && ts > 0 && Math.abs(prevTs - ts) < 15000) {
-      continue;
-    }
-    if (ts > 0) {
-      seenFingerprints.set(fp, ts);
-    }
     result.push(item);
   }
-  return result;
+  return result.sort(
+    (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)
+  );
 }
 
-function readFileAsDataUrl(file) {
+function fileToUploadDataUrl(file) {
   return new Promise((resolve) => {
     if (!file || file.size > MAX_INLINE_FILE_BYTES) {
       resolve("");
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () =>
-      resolve(typeof reader.result === "string" ? reader.result : "");
-    reader.onerror = () => resolve("");
-    reader.readAsDataURL(file);
+    const isImage =
+      String(file.type || "").startsWith("image/") &&
+      !/svg/i.test(String(file.type || ""));
+
+    if (!isImage || file.size <= 700 * 1024) {
+      const reader = new FileReader();
+      reader.onload = () =>
+        resolve(typeof reader.result === "string" ? reader.result : "");
+      reader.onerror = () => resolve("");
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxDim = 1800;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(objUrl);
+        resolve(canvas.toDataURL("image/jpeg", 0.86));
+      } catch {
+        URL.revokeObjectURL(objUrl);
+        const reader = new FileReader();
+        reader.onload = () =>
+          resolve(typeof reader.result === "string" ? reader.result : "");
+        reader.onerror = () => resolve("");
+        reader.readAsDataURL(file);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      const reader = new FileReader();
+      reader.onload = () =>
+        resolve(typeof reader.result === "string" ? reader.result : "");
+      reader.onerror = () => resolve("");
+      reader.readAsDataURL(file);
+    };
+    img.src = objUrl;
   });
 }
 
@@ -163,21 +189,15 @@ async function getAutoToken() {
   return inflightAuth;
 }
 
-function normalizeRows(data) {
-  if (!data || typeof data !== "object") return [];
-  const rawList = Object.entries(data)
-    .map(([cloudDocId, val]) => ({ ...val, cloudDocId }))
-    .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
-  return deduplicateOrders(rawList);
-}
-
 export async function pushCloudPrintOrder(order, rawFile) {
-  if (!isCloudEnabled() || !order?.id) return null;
+  if (!isCloudEnabled() || !order?.id) {
+    throw new Error("VITE_FIREBASE_DB_URL set nahi hai.");
+  }
   const shopKey = cleanShopKey(order.ownerPhone);
   const embeddedUrl =
     order.fileUrl && String(order.fileUrl).startsWith("data:")
       ? order.fileUrl
-      : await readFileAsDataUrl(rawFile);
+      : await fileToUploadDataUrl(rawFile);
 
   const token = await getAutoToken();
   const base = `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(
@@ -185,17 +205,37 @@ export async function pushCloudPrintOrder(order, rawFile) {
   )}.json`;
   const url = token ? `${base}?auth=${encodeURIComponent(token)}` : base;
 
+  const payload = {
+    id: String(order.id),
+    tokenNo: String(order.tokenNo || ""),
+    ownerPhone: shopKey,
+    shopName: String(order.shopName || ""),
+    toolTitle: String(order.toolTitle || "QR Print"),
+    fileName: String(order.fileName || "document").slice(0, 155),
+    isPdf: Boolean(order.isPdf),
+    customerName: String(order.customerName || "Walk-in"),
+    customerPhone: String(order.customerPhone || "Counter"),
+    orderType: "QR Print",
+    pages: Number(order.pages) || 1,
+    copies: Number(order.copies) || 1,
+    totalAmount: Number(order.totalAmount) || 0,
+    paymentLabel: String(order.paymentLabel || "Cash at Counter"),
+    paymentVerified: Boolean(order.paymentVerified),
+    status: String(order.status || "Pending"),
+    time: String(order.time || new Date().toLocaleTimeString("en-IN")),
+    createdAt: Number(order.createdAt) || Date.now(),
+    fileUrl: embeddedUrl || "",
+  };
+
   const res = await fetch(url, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      ...order,
-      ownerPhone: shopKey,
-      fileUrl: embeddedUrl || "",
-      createdAt: order.createdAt || Date.now(),
-    }),
+    body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error("Cloud print order upload fail hua.");
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Cloud upload failed (${res.status}): ${errText.slice(0, 90)}`);
+  }
   return res.json();
 }
 
@@ -262,12 +302,11 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
   const poll = async () => {
     try {
       const token = await getAutoToken();
-      if (!token || !active) return;
+      if (!active) return;
+      const authQuery = token ? `?auth=${encodeURIComponent(token)}` : "";
       const collected = [];
       for (const k of keys) {
-        const res = await fetch(
-          `${DB_URL}/print_orders/${k}.json?auth=${encodeURIComponent(token)}`
-        );
+        const res = await fetch(`${DB_URL}/print_orders/${k}.json${authQuery}`);
         if (!res.ok) continue;
         const json = await res.json();
         if (json && typeof json === "object") {
@@ -279,9 +318,6 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
         }
       }
       if (!active) return;
-      collected.sort(
-        (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)
-      );
       const rows = deduplicateOrders(collected);
       const sig = rows.map((r) => `${r.id}:${r.status}`).join("|");
       if (sig !== lastSig) {
@@ -294,7 +330,7 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
   };
 
   poll();
-  const timer = setInterval(poll, 1500);
+  const timer = setInterval(poll, 1200);
   return () => {
     active = false;
     clearInterval(timer);
@@ -326,13 +362,19 @@ export function subscribeCloudPlanRequests(onData) {
   const poll = async () => {
     try {
       const token = await getAutoToken();
-      if (!token || !active) return;
-      const url = `${DB_URL}/plan_requests.json?auth=${encodeURIComponent(
-        token
-      )}`;
-      const res = await fetch(url);
+      if (!active) return;
+      const authQuery = token ? `?auth=${encodeURIComponent(token)}` : "";
+      const res = await fetch(`${DB_URL}/plan_requests.json${authQuery}`);
       if (!res.ok || !active) return;
-      const rows = normalizeRows(await res.json());
+      const data = await res.json();
+      const rawList =
+        data && typeof data === "object"
+          ? Object.entries(data).map(([cloudDocId, val]) => ({
+              ...val,
+              cloudDocId,
+            }))
+          : [];
+      const rows = deduplicateOrders(rawList);
       const sig = rows.map((r) => `${r.id}:${r.status}`).join("|");
       if (sig !== lastSig) {
         lastSig = sig;

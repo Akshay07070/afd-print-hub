@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { saveOrderFile } from "../utils/orderFilesDb";
+import { pushCloudPrintOrder } from "../utils/cloudBridge";
 
 const makeFileKey = (f) => `${f.name}-${f.size}-${f.lastModified}`;
 
@@ -76,6 +77,12 @@ export default function QrPrintPage({
       return;
     }
 
+    const params = new URLSearchParams(window.location.search);
+    const ownerPhone = String(params.get("owner") || "")
+      .replace(/\D/g, "")
+      .slice(-10);
+    const shopName = (params.get("shop") || settings?.shopName || "Print Desk").trim();
+
     setSubmitting(true);
     try {
       const batchStamp = Date.now();
@@ -93,7 +100,7 @@ export default function QrPrintPage({
         try {
           await saveOrderFile(orderId, rawFile);
         } catch {
-          // cloud upload fallback active rahega
+          // cloud upload main transport hai
         }
 
         const paymentLabel =
@@ -104,6 +111,8 @@ export default function QrPrintPage({
         const orderObj = {
           id: orderId,
           tokenNo,
+          ownerPhone: ownerPhone || "default",
+          shopName,
           fileName: rawFile.name,
           isPdf,
           toolTitle: `${colorMode === "color" ? "Color" : "B&W"} • ${
@@ -122,6 +131,8 @@ export default function QrPrintPage({
           createdAt: batchStamp + i,
         };
 
+        await pushCloudPrintOrder(orderObj, rawFile);
+
         if (typeof onAddQrOrder === "function") {
           onAddQrOrder(orderObj, rawFile);
         }
@@ -135,8 +146,10 @@ export default function QrPrintPage({
       });
       setSelectedFiles([]);
       setUtr("");
-    } catch {
-      setError("Files bhejne me problem aayi. Dobara try karein.");
+    } catch (err) {
+      setError(
+        err?.message || "Files counter par bhejne me problem aayi. Dobara try karein."
+      );
     } finally {
       setSubmitting(false);
     }
