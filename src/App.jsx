@@ -10,6 +10,7 @@ import {
 import { runTool } from "./utils/toolProcessor";
 import { saveOrderFile } from "./utils/orderFilesDb";
 import {
+  deduplicateOrders,
   isCloudEnabled,
   pushCloudPrintOrder,
   subscribeCloudPlanRequests,
@@ -124,7 +125,9 @@ export default function App() {
   const [plans, setPlans] = useState(() =>
     readStore("afd_v5_plans", INITIAL_PLANS)
   );
-  const [orders, setOrders] = useState(() => readStore("afd_v5_orders", []));
+  const [orders, setOrders] = useState(() =>
+    deduplicateOrders(readStore("afd_v5_orders", []))
+  );
   const [walletLogs, setWalletLogs] = useState(() =>
     readStore("afd_v5_logs", [])
   );
@@ -234,7 +237,7 @@ export default function App() {
       if (!e.newValue) return;
       try {
         if (e.key === "afd_v5_orders") {
-          const updated = JSON.parse(e.newValue);
+          const updated = deduplicateOrders(JSON.parse(e.newValue));
           setOrders(updated);
           if (
             (isAdmin || tab === "shop") &&
@@ -271,13 +274,8 @@ export default function App() {
     let unsubCloudPlans = () => {};
     if (isCloudEnabled()) {
       unsubCloudOrders = subscribeCloudPrintOrders((cloudRows) => {
-        if (!cloudRows.length) return;
-        setOrders((prev) => {
-          const cloudIds = new Set(cloudRows.map((r) => r.id));
-          const localOnly = prev.filter((p) => !cloudIds.has(p.id));
-          return [...cloudRows, ...localOnly];
-        });
-        if (isAdmin || tab === "shop") playBeep();
+        setOrders((prev) => deduplicateOrders([...cloudRows, ...prev]));
+        if (cloudRows.length && (isAdmin || tab === "shop")) playBeep();
       }, user.phone);
       unsubCloudPlans = subscribeCloudPlanRequests((cloudReqs) => {
         if (!cloudReqs.length) return;
@@ -616,23 +614,26 @@ export default function App() {
         // IndexedDB unavailable hone par fallback blob URL use hoga
       }
 
-      setOrders((p) => [
-        {
-          id: orderId,
-          ownerPhone: user.phone,
-          shopName: user.shopName || settings.shopName,
-          toolTitle: activeTool.title,
-          fileName: res.filename,
-          fileUrl: res.url,
-          isPdf: Boolean(res.isPdf),
-          orderType: "Utility Tool",
-          copies: 1,
-          paymentLabel,
-          status: "Pending",
-          time: new Date().toLocaleTimeString("en-IN"),
-        },
-        ...p,
-      ]);
+      setOrders((p) =>
+        deduplicateOrders([
+          {
+            id: orderId,
+            ownerPhone: user.phone,
+            shopName: user.shopName || settings.shopName,
+            toolTitle: activeTool.title,
+            fileName: res.filename,
+            fileUrl: res.url,
+            isPdf: Boolean(res.isPdf),
+            orderType: "Utility Tool",
+            copies: 1,
+            paymentLabel,
+            status: "Pending",
+            time: new Date().toLocaleTimeString("en-IN"),
+            createdAt: Date.now(),
+          },
+          ...p,
+        ])
+      );
       setOutput(res);
       setUtrRef("");
       setToast(`${activeTool.title} ready hai! Neeche se download karein.`);
@@ -809,8 +810,9 @@ export default function App() {
             ...order,
             shopName: effectiveShop,
             ownerPhone: paramOwner || ownerRecord?.phone || "",
+            createdAt: order.createdAt || Date.now(),
           };
-          setOrders((prev) => [fullOrder, ...prev]);
+          setOrders((prev) => deduplicateOrders([fullOrder, ...prev]));
           if (isCloudEnabled()) {
             pushCloudPrintOrder(fullOrder, rawFile).catch(() => {});
           }
