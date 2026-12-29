@@ -1,5 +1,6 @@
 ﻿const DB_URL = String(import.meta.env.VITE_FIREBASE_DB_URL || "")
   .trim()
+  .replace(/^["']|["']$/g, "")
   .replace(/\/+$/, "");
 
 const DELETED_ORDERS_KEY = "afd_v5_deleted_orders";
@@ -48,6 +49,33 @@ export function deduplicateOrders(list) {
   return result.sort(
     (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)
   );
+}
+
+async function fetchWithRetry(url, options = {}, retries = 3) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < retries; attempt += 1) {
+    const controller =
+      typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller
+      ? setTimeout(() => controller.abort(), 12000)
+      : null;
+    try {
+      const res = await fetch(url, {
+        ...options,
+        signal: controller ? controller.signal : undefined,
+        cache: "no-store",
+      });
+      if (timer) clearTimeout(timer);
+      return res;
+    } catch (err) {
+      if (timer) clearTimeout(timer);
+      lastErr = err;
+      if (attempt < retries - 1) {
+        await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr || new Error("Network error: Firebase server reachable nahi hai.");
 }
 
 function fileToUploadDataUrl(file) {
@@ -103,7 +131,7 @@ export function isCloudEnabled() {
 
 export async function pushCloudPrintOrder(order, rawFile) {
   if (!isCloudEnabled() || !order?.id) {
-    throw new Error("VITE_FIREBASE_DB_URL set nahi hai.");
+    throw new Error("VITE_FIREBASE_DB_URL Vercel Env me set nahi hai.");
   }
   const shopKey = cleanShopKey(order.ownerPhone);
   const embeddedUrl =
@@ -132,35 +160,39 @@ export async function pushCloudPrintOrder(order, rawFile) {
     createdAt: Number(order.createdAt) || Date.now(),
   };
 
-  // File aur metadata parallel upload — order metadata ~300 bytes hone se turant queue me dikhta hai
-  const [fileRes, metaRes] = await Promise.all([
-    embeddedUrl
-      ? fetch(`${DB_URL}/print_files/${encodeURIComponent(order.id)}.json`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(embeddedUrl),
-        })
-      : Promise.resolve({ ok: true }),
-    fetch(
-      `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(order.id)}.json`,
+  if (embeddedUrl) {
+    const fileRes = await fetchWithRetry(
+      `${DB_URL}/print_files/${encodeURIComponent(order.id)}.json`,
       {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(metaPayload),
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify(embeddedUrl),
       }
-    ),
-  ]);
-
-  if (!metaRes.ok || !fileRes.ok) {
-    throw new Error(`Cloud upload failed (${metaRes.status}/${fileRes.status})`);
+    );
+    if (!fileRes.ok) {
+      throw new Error(`File upload error (${fileRes.status})`);
+    }
   }
+
+  const metaRes = await fetchWithRetry(
+    `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(order.id)}.json`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      body: JSON.stringify(metaPayload),
+    }
+  );
+  if (!metaRes.ok) {
+    throw new Error(`Order upload error (${metaRes.status})`);
+  }
+
   return metaPayload;
 }
 
 export async function fetchCloudOrderFile(orderId, ownerPhone) {
   if (!isCloudEnabled() || !orderId) return "";
   try {
-    const res = await fetch(
+    const res = await fetchWithRetry(
       `${DB_URL}/print_files/${encodeURIComponent(orderId)}.json`
     );
     if (res.ok) {
@@ -168,13 +200,13 @@ export async function fetchCloudOrderFile(orderId, ownerPhone) {
       if (typeof val === "string" && val.length > 20) return val;
     }
   } catch {
-    // legacy path fallback niche
+    // legacy fallback niche
   }
 
   const keys = Array.from(new Set([cleanShopKey(ownerPhone), "default"]));
   for (const key of keys) {
     try {
-      const res = await fetch(
+      const res = await fetchWithRetry(
         `${DB_URL}/print_orders/${key}/${encodeURIComponent(
           orderId
         )}/fileUrl.json`
@@ -196,13 +228,16 @@ export async function deleteCloudPrintOrder(orderId, ownerPhone) {
   const shopKey = cleanShopKey(ownerPhone);
   try {
     await Promise.all([
-      fetch(
+      fetchWithRetry(
         `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(orderId)}.json`,
-        { method: "DELETE" }
+        { method: "DELETE" },
+        2
       ),
-      fetch(`${DB_URL}/print_files/${encodeURIComponent(orderId)}.json`, {
-        method: "DELETE",
-      }),
+      fetchWithRetry(
+        `${DB_URL}/print_files/${encodeURIComponent(orderId)}.json`,
+        { method: "DELETE" },
+        2
+      ),
     ]);
     return true;
   } catch {
@@ -228,7 +263,9 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
     try {
       await Promise.all(
         keys.map(async (k) => {
-          const res = await fetch(`${DB_URL}/print_orders/${k}.json`);
+          const res = await fetch(`${DB_URL}/print_orders/${k}.json`, {
+            cache: "no-store",
+          });
           if (!res.ok) return;
           const json = await res.json();
           const list =
@@ -272,11 +309,11 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
 
 export async function pushCloudPlanRequest(req) {
   if (!isCloudEnabled() || !req?.id) return null;
-  const res = await fetch(
+  const res = await fetchWithRetry(
     `${DB_URL}/plan_requests/${encodeURIComponent(req.id)}.json`,
     {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify({
         ...req,
         createdAt: req.createdAt || Date.now(),
@@ -292,7 +329,9 @@ export function subscribeCloudPlanRequests(onData) {
   let active = true;
   const poll = async () => {
     try {
-      const res = await fetch(`${DB_URL}/plan_requests.json`);
+      const res = await fetch(`${DB_URL}/plan_requests.json`, {
+        cache: "no-store",
+      });
       if (!res.ok || !active) return;
       const data = await res.json();
       const rawList =
@@ -317,11 +356,11 @@ export function subscribeCloudPlanRequests(onData) {
 
 export async function updateCloudPlanStatus(cloudDocId, status) {
   if (!isCloudEnabled() || !cloudDocId) return null;
-  const res = await fetch(
+  const res = await fetchWithRetry(
     `${DB_URL}/plan_requests/${encodeURIComponent(cloudDocId)}.json`,
     {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify({ status }),
     }
   );
