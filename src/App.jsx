@@ -315,10 +315,22 @@ export default function App() {
     () => localStorage.setItem("afd_v5_plans", JSON.stringify(plans)),
     [plans]
   );
-  useEffect(
-    () => localStorage.setItem("afd_v5_orders", JSON.stringify(orders)),
-    [orders]
-  );
+  useEffect(() => {
+    try {
+      const liteOrders = orders.slice(0, 80).map((o) => ({
+        ...o,
+        fileUrl:
+          o.fileUrl && String(o.fileUrl).startsWith("data:") ? "" : o.fileUrl,
+      }));
+      localStorage.setItem("afd_v5_orders", JSON.stringify(liteOrders));
+    } catch {
+      try {
+        localStorage.removeItem("afd_v5_orders");
+      } catch {
+        // ignore storage cleanup error
+      }
+    }
+  }, [orders]);
   useEffect(
     () => localStorage.setItem("afd_v5_logs", JSON.stringify(walletLogs)),
     [walletLogs]
