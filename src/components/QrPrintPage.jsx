@@ -81,7 +81,11 @@ export default function QrPrintPage({
     const ownerPhone = String(params.get("owner") || "")
       .replace(/\D/g, "")
       .slice(-10);
-    const shopName = (params.get("shop") || settings?.shopName || "Print Desk").trim();
+    const shopName = (
+      params.get("shop") ||
+      settings?.shopName ||
+      "Print Desk"
+    ).trim();
 
     setSubmitting(true);
     try {
@@ -92,16 +96,13 @@ export default function QrPrintPage({
       for (let i = 0; i < selectedFiles.length; i += 1) {
         const rawFile = selectedFiles[i];
         const orderId = `QR-${batchStamp}-${i + 1}`;
-        const tokenNo = `Q-${String((baseTokenNum + i) % 1000).padStart(3, "0")}`;
+        const tokenNo = `Q-${String((baseTokenNum + i) % 1000).padStart(
+          3,
+          "0"
+        )}`;
         const isPdf =
           rawFile.type === "application/pdf" ||
           rawFile.name.toLowerCase().endsWith(".pdf");
-
-        try {
-          await saveOrderFile(orderId, rawFile);
-        } catch {
-          // cloud upload main transport hai
-        }
 
         const paymentLabel =
           payMethod === "upi"
@@ -131,6 +132,8 @@ export default function QrPrintPage({
           createdAt: batchStamp + i,
         };
 
+        saveOrderFile(orderId, rawFile).catch(() => {});
+
         await pushCloudPrintOrder(orderObj, rawFile);
 
         if (typeof onAddQrOrder === "function") {
@@ -148,7 +151,8 @@ export default function QrPrintPage({
       setUtr("");
     } catch (err) {
       setError(
-        err?.message || "Files counter par bhejne me problem aayi. Dobara try karein."
+        err?.message ||
+          "Files counter par bhejne me problem aayi. Dobara try karein."
       );
     } finally {
       setSubmitting(false);
