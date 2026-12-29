@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { saveOrderFile } from "../utils/orderFilesDb";
+
+const makeFileKey = (f) => `${f.name}-${f.size}-${f.lastModified}`;
 
 export default function QrPrintPage({
   settings,
@@ -8,208 +10,325 @@ export default function QrPrintPage({
   buildUpiUrl,
   onAddQrOrder,
 }) {
-  const bwRate = Math.max(1, Number(settings?.bwRate) || 2);
-  const colorRate = Math.max(1, Number(settings?.colorRate) || 10);
+  const fileInputRef = useRef(null);
 
-  const [file, setFile] = useState(null);
+  const [selectedFiles, setSelectedFiles] = useState([]);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [colorMode, setColorMode] = useState("bw");
-  const [sides, setSides] = useState("single");
+  const [sideMode, setSideMode] = useState("single");
   const [pages, setPages] = useState(1);
   const [copies, setCopies] = useState(1);
   const [payMethod, setPayMethod] = useState("cash");
   const [utr, setUtr] = useState("");
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [receipt, setReceipt] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [sentBatch, setSentBatch] = useState(null);
+
+  const bwRate = Math.max(1, Number(settings?.bwRate) || 2);
+  const colorRate = Math.max(1, Number(settings?.colorRate) || 10);
+  const unitRate = colorMode === "color" ? colorRate : bwRate;
 
   const safePages = Math.max(1, Number(pages) || 1);
   const safeCopies = Math.max(1, Number(copies) || 1);
-  const ratePerPage = colorMode === "color" ? colorRate : bwRate;
-  const sideFactor = sides === "double" ? 0.75 : 1;
-  const totalAmount = Math.max(
-    1,
-    Math.round(safePages * safeCopies * ratePerPage * sideFactor)
-  );
+  const effectiveSides = sideMode === "double" ? 2 : 1;
+  const billablePagesPerFile =
+    sideMode === "double" ? Math.ceil(safePages / effectiveSides) : safePages;
+  const fileCount = Math.max(1, selectedFiles.length);
+  const perFileAmount = billablePagesPerFile * safeCopies * unitRate;
+  const totalAmount = fileCount * perFileAmount;
 
-  const upiHref = buildUpiUrl(
-    totalAmount,
-    `QR Print ${safePages}p x ${safeCopies}c`
-  );
+  const upiUrl =
+    typeof buildUpiUrl === "function"
+      ? buildUpiUrl(totalAmount, `${settings?.shopName || "Print"} (${fileCount} file)`)
+      : `upi://pay?pa=${encodeURIComponent(activeUpiId || "")}&am=${totalAmount}`;
 
-  const handlePickFile = (e) => {
-    const picked = e.target.files?.[0];
-    if (!picked) return;
-    setFile(picked);
-    setErr("");
-    setReceipt(null);
+  const handlePickFiles = (e) => {
+    const incoming = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!incoming.length) return;
+    setError("");
+    setSelectedFiles((prev) => {
+      const existingKeys = new Set(prev.map(makeFileKey));
+      const fresh = incoming.filter((f) => !existingKeys.has(makeFileKey(f)));
+      return [...prev, ...fresh];
+    });
+  };
+
+  const handleRemoveFile = (key) => {
+    setSelectedFiles((prev) => prev.filter((f) => makeFileKey(f) !== key));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setErr("");
+    if (submitting) return;
+    setError("");
 
-    if (!file) {
-      setErr("Pehle PDF, JPG ya PNG file select karein.");
+    if (!selectedFiles.length) {
+      setError("Kripya kam se kam 1 PDF, JPG ya PNG file chunein.");
       return;
     }
 
-    const cleanPhone = String(customerPhone || "").replace(/\D/g, "");
-    if (cleanPhone && cleanPhone.length !== 10) {
-      setErr("Mobile number 10 digits ka daalein ya khali chhodein.");
+    const cleanPhone = customerPhone.replace(/\D/g, "").slice(-10);
+    if (customerPhone.trim() && cleanPhone.length !== 10) {
+      setError("Mobile number 10 digits ka daalein ya khali chhod dein.");
       return;
     }
 
-    let paymentLabel = `Cash at Counter ₹${totalAmount}.00`;
-    if (payMethod === "upi") {
-      const cleanUtr = String(utr || "").replace(/\D/g, "");
-      if (cleanUtr.length !== 12) {
-        setErr("Online payment ke baad exact 12-digit UTR number daalein.");
-        return;
-      }
-      paymentLabel = `Online UPI ₹${totalAmount}.00 (UTR: ${cleanUtr})`;
+    const cleanUtr = utr.replace(/\D/g, "");
+    if (payMethod === "upi" && cleanUtr.length !== 12) {
+      setError("Online UPI payment ke liye exact 12-digit UTR number daalein.");
+      return;
     }
 
-    setBusy(true);
+    setSubmitting(true);
     try {
-      const orderId = `AFD-${Date.now()}`;
-      const tokenNo = `Q-${String(Date.now()).slice(-3)}`;
-      const isPdf =
-        file.type === "application/pdf" ||
-        file.name.toLowerCase().endsWith(".pdf");
+      const batchStamp = Date.now();
+      const baseTokenNum = Number(String(batchStamp).slice(-3));
+      const createdTokens = [];
 
-      try {
-        await saveOrderFile(orderId, file);
-      } catch {
-        // Cloud sync fallback handle hoga
+      for (let i = 0; i < selectedFiles.length; i += 1) {
+        const rawFile = selectedFiles[i];
+        const orderId = `QR-${batchStamp}-${i + 1}`;
+        const tokenNo = `Q-${String((baseTokenNum + i) % 1000).padStart(3, "0")}`;
+        const isPdf =
+          rawFile.type === "application/pdf" ||
+          rawFile.name.toLowerCase().endsWith(".pdf");
+
+        try {
+          await saveOrderFile(orderId, rawFile);
+        } catch {
+          // cloud upload fallback active rahega
+        }
+
+        const paymentLabel =
+          payMethod === "upi"
+            ? `UPI ₹${perFileAmount} (UTR: ${cleanUtr})`
+            : `Cash at Counter ₹${perFileAmount}`;
+
+        const orderObj = {
+          id: orderId,
+          tokenNo,
+          fileName: rawFile.name,
+          isPdf,
+          toolTitle: `${colorMode === "color" ? "Color" : "B&W"} • ${
+            sideMode === "double" ? "Double Side" : "Single Side"
+          }`,
+          customerName: customerName.trim() || "Walk-in",
+          customerPhone: cleanPhone || "Counter",
+          orderType: "QR Print",
+          pages: safePages,
+          copies: safeCopies,
+          totalAmount: perFileAmount,
+          paymentLabel,
+          paymentVerified: false,
+          status: "Pending",
+          time: new Date().toLocaleTimeString("en-IN"),
+          createdAt: batchStamp + i,
+        };
+
+        if (typeof onAddQrOrder === "function") {
+          onAddQrOrder(orderObj, rawFile);
+        }
+        createdTokens.push({ tokenNo, fileName: rawFile.name });
       }
 
-      const order = {
-        id: orderId,
-        tokenNo,
-        toolTitle: `QR Print • ${
-          colorMode === "color" ? "Color" : "B&W"
-        } • ${sides === "double" ? "Double Side" : "Single Side"}`,
-        fileName: file.name,
-        isPdf,
-        customerName: customerName.trim() || "Walk-in Customer",
-        customerPhone: cleanPhone || "Counter",
-        orderType: "QR Print",
-        pages: safePages,
-        copies: safeCopies,
+      setSentBatch({
+        tokens: createdTokens,
         totalAmount,
-        paymentLabel,
-        status: "Pending",
-        time: new Date().toLocaleTimeString("en-IN"),
-        createdAt: Date.now(),
-      };
-
-      onAddQrOrder?.(order, file);
-      setReceipt(order);
-      setFile(null);
+        payMethod,
+      });
+      setSelectedFiles([]);
       setUtr("");
     } catch {
-      setErr("Order submit karne me error aaya. Dobara try karein.");
+      setError("Files bhejne me problem aayi. Dobara try karein.");
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   };
 
-  return (
-    <div
-      style={{
-        minHeight: "100dvh",
-        background: "#f1f5f9",
-        padding: "14px 12px 32px",
-        display: "flex",
-        justifyContent: "center",
-        alignItems: "flex-start",
-      }}
-    >
-      <div
-        style={{
-          width: "100%",
-          maxWidth: 460,
-          background: "#ffffff",
-          borderRadius: 18,
-          overflow: "hidden",
-          boxShadow: "0 12px 32px rgba(15, 23, 42, 0.1)",
-          border: "1px solid #e2e8f0",
-        }}
-      >
-        <header
-          style={{
-            background: "linear-gradient(120deg, #063946 0%, #0f766e 100%)",
-            color: "#ffffff",
-            padding: "18px 16px",
-          }}
-        >
-          <h1 style={{ fontSize: "1.08rem", fontWeight: 800, margin: 0 }}>
-            {settings?.shopName || "AFD Print Hub"}
-          </h1>
-          <p
+  if (sentBatch) {
+    return (
+      <div className="auth-screen">
+        <div className="auth-card" style={{ maxWidth: 460, textAlign: "center", gap: 12 }}>
+          <div className="auth-badge" style={{ margin: "0 auto" }}>
+            ✅ PRINT ORDER SENT
+          </div>
+          <h2>{settings?.shopName || "Print Desk"}</h2>
+          <p className="muted">
+            {sentBatch.tokens.length} file(s) counter queue me bhej di gayi hain. Total:{" "}
+            <strong>₹{sentBatch.totalAmount}</strong> (
+            {sentBatch.payMethod === "upi" ? "Online UPI" : "Cash at Counter"})
+          </p>
+
+          <div
             style={{
-              fontSize: "0.75rem",
-              color: "#ccfbf1",
-              marginTop: 4,
-              marginBottom: 0,
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+              textAlign: "left",
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+              borderRadius: 12,
+              padding: 10,
             }}
           >
-            Scan &amp; Upload • Instant Token • Online UPI or Cash at Counter
-          </p>
-        </header>
-
-        <form
-          onSubmit={handleSubmit}
-          style={{
-            padding: 16,
-            display: "flex",
-            flexDirection: "column",
-            gap: 14,
-          }}
-        >
-          {receipt && (
-            <div
-              style={{
-                background: "#dcfce7",
-                border: "1.5px solid #86efac",
-                color: "#166534",
-                borderRadius: 12,
-                padding: 12,
-                textAlign: "center",
-              }}
-            >
-              <div style={{ fontSize: "0.75rem", fontWeight: 700 }}>
-                PRINT ORDER SENT ✅
-              </div>
+            {sentBatch.tokens.map((item) => (
               <div
+                key={item.tokenNo + item.fileName}
                 style={{
-                  fontSize: "1.55rem",
-                  fontWeight: 900,
-                  margin: "2px 0",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                  fontSize: "0.8rem",
                 }}
               >
-                Token: {receipt.tokenNo}
+                <span
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {item.fileName}
+                </span>
+                <strong style={{ color: "#0f766e", whiteSpace: "nowrap" }}>
+                  {item.tokenNo}
+                </strong>
               </div>
-              <div style={{ fontSize: "0.78rem" }}>
-                {receipt.fileName} • {receipt.paymentLabel}
-              </div>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className="auth-submit-btn"
+            onClick={() => setSentBatch(null)}
+          >
+            + Aur Files Bhejein
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="auth-screen">
+      <div className="auth-card" style={{ maxWidth: 480, padding: 0, overflow: "hidden" }}>
+        <div
+          style={{
+            background: "linear-gradient(125deg, #03252e 0%, #0f766e 100%)",
+            color: "#ffffff",
+            padding: "16px 20px",
+            textAlign: "center",
+          }}
+        >
+          <h2 style={{ color: "#ffffff", fontSize: "1.12rem", fontWeight: 800 }}>
+            {settings?.shopName || "Self-Service Print Desk"}
+          </h2>
+          <p style={{ fontSize: "0.75rem", color: "#ccfbf1", marginTop: 3 }}>
+            Ek saath multiple PDF, JPG ya PNG files select karke bhejein
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="stack" style={{ padding: 18 }}>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept="application/pdf,image/jpeg,image/png,image/webp"
+            hidden
+            onChange={handlePickFiles}
+          />
+
+          <div
+            className="qrp-dropzone"
+            role="button"
+            tabIndex={0}
+            onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                fileInputRef.current?.click();
+              }
+            }}
+            style={{ cursor: "pointer" }}
+          >
+            <strong style={{ fontSize: "0.9rem", color: "#0f172a" }}>
+              {selectedFiles.length > 0
+                ? `${selectedFiles.length} file(s) selected — + Aur File Jodein`
+                : "PDF, JPG ya PNG Files Chunein"}
+            </strong>
+            <span className="muted" style={{ fontSize: "0.74rem" }}>
+              PDF, JPG, PNG (multiple select supported)
+            </span>
+          </div>
+
+          {selectedFiles.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                maxHeight: 165,
+                overflowY: "auto",
+                padding: 8,
+                borderRadius: 12,
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              {selectedFiles.map((f) => {
+                const key = makeFileKey(f);
+                const sizeKb = Math.max(1, Math.round(f.size / 1024));
+                return (
+                  <div
+                    key={key}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      padding: "6px 9px",
+                      borderRadius: 9,
+                      background: "#ffffff",
+                      border: "1px solid #e2e8f0",
+                      fontSize: "0.78rem",
+                    }}
+                  >
+                    <span
+                      style={{
+                        minWidth: 0,
+                        flex: 1,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {f.name} ({sizeKb} KB)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveFile(key)}
+                      aria-label={`Remove ${f.name}`}
+                      style={{
+                        border: "none",
+                        background: "#fee2e2",
+                        color: "#991b1b",
+                        borderRadius: 6,
+                        padding: "3px 8px",
+                        fontSize: "0.75rem",
+                        fontWeight: 800,
+                        minHeight: "auto",
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
-
-          <label className="qrp-dropzone" style={{ cursor: "pointer" }}>
-            <strong>
-              {file ? `Selected: ${file.name}` : "PDF, JPG ya PNG File Chunein"}
-            </strong>
-            <span className="muted">PDF, JPG, PNG</span>
-            <input
-              type="file"
-              accept="application/pdf,image/jpeg,image/png,image/webp"
-              hidden
-              onChange={handlePickFile}
-            />
-          </label>
 
           <div className="qrp-two">
             <label>
@@ -225,62 +344,41 @@ export default function QrPrintPage({
               MOBILE
               <input
                 type="tel"
-                inputMode="numeric"
-                maxLength={10}
                 placeholder="10 digits"
+                maxLength={10}
                 value={customerPhone}
-                onChange={(e) =>
-                  setCustomerPhone(
-                    e.target.value.replace(/\D/g, "").slice(0, 10)
-                  )
-                }
+                onChange={(e) => setCustomerPhone(e.target.value)}
               />
             </label>
           </div>
 
           <div>
             <span
-              className="muted"
-              style={{ fontSize: "0.72rem", fontWeight: 700 }}
+              style={{
+                display: "block",
+                textAlign: "center",
+                fontSize: "0.73rem",
+                fontWeight: 800,
+                color: "#334155",
+                marginBottom: 6,
+              }}
             >
               COLOR
             </span>
-            <div className="qrp-two" style={{ marginTop: 5 }}>
+            <div className="qrp-two">
               <button
                 type="button"
+                className={colorMode === "bw" ? "sdesk-step active" : "pay-copy-btn"}
                 onClick={() => setColorMode("bw")}
-                style={{
-                  padding: "10px 8px",
-                  borderRadius: 10,
-                  fontWeight: 700,
-                  fontSize: "0.8rem",
-                  cursor: "pointer",
-                  border:
-                    colorMode === "bw"
-                      ? "1.8px solid #0f766e"
-                      : "1px solid #cbd5e1",
-                  background: colorMode === "bw" ? "#f0fdfa" : "#ffffff",
-                  color: colorMode === "bw" ? "#0f766e" : "#334155",
-                }}
+                style={{ borderRadius: 10 }}
               >
                 Black &amp; White (₹{bwRate})
               </button>
               <button
                 type="button"
+                className={colorMode === "color" ? "sdesk-step active" : "pay-copy-btn"}
                 onClick={() => setColorMode("color")}
-                style={{
-                  padding: "10px 8px",
-                  borderRadius: 10,
-                  fontWeight: 700,
-                  fontSize: "0.8rem",
-                  cursor: "pointer",
-                  border:
-                    colorMode === "color"
-                      ? "1.8px solid #0f766e"
-                      : "1px solid #cbd5e1",
-                  background: colorMode === "color" ? "#f0fdfa" : "#ffffff",
-                  color: colorMode === "color" ? "#0f766e" : "#334155",
-                }}
+                style={{ borderRadius: 10 }}
               >
                 Color (₹{colorRate})
               </button>
@@ -289,47 +387,31 @@ export default function QrPrintPage({
 
           <div>
             <span
-              className="muted"
-              style={{ fontSize: "0.72rem", fontWeight: 700 }}
+              style={{
+                display: "block",
+                textAlign: "center",
+                fontSize: "0.73rem",
+                fontWeight: 800,
+                color: "#334155",
+                marginBottom: 6,
+              }}
             >
               SIDES
             </span>
-            <div className="qrp-two" style={{ marginTop: 5 }}>
+            <div className="qrp-two">
               <button
                 type="button"
-                onClick={() => setSides("single")}
-                style={{
-                  padding: "10px 8px",
-                  borderRadius: 10,
-                  fontWeight: 700,
-                  fontSize: "0.8rem",
-                  cursor: "pointer",
-                  border:
-                    sides === "single"
-                      ? "1.8px solid #0f766e"
-                      : "1px solid #cbd5e1",
-                  background: sides === "single" ? "#f0fdfa" : "#ffffff",
-                  color: sides === "single" ? "#0f766e" : "#334155",
-                }}
+                className={sideMode === "single" ? "sdesk-step active" : "pay-copy-btn"}
+                onClick={() => setSideMode("single")}
+                style={{ borderRadius: 10 }}
               >
                 Single Side
               </button>
               <button
                 type="button"
-                onClick={() => setSides("double")}
-                style={{
-                  padding: "10px 8px",
-                  borderRadius: 10,
-                  fontWeight: 700,
-                  fontSize: "0.8rem",
-                  cursor: "pointer",
-                  border:
-                    sides === "double"
-                      ? "1.8px solid #0f766e"
-                      : "1px solid #cbd5e1",
-                  background: sides === "double" ? "#f0fdfa" : "#ffffff",
-                  color: sides === "double" ? "#0f766e" : "#334155",
-                }}
+                className={sideMode === "double" ? "sdesk-step active" : "pay-copy-btn"}
+                onClick={() => setSideMode("double")}
+                style={{ borderRadius: 10 }}
               >
                 Double Side
               </button>
@@ -338,7 +420,7 @@ export default function QrPrintPage({
 
           <div className="qrp-two">
             <label>
-              PAGES
+              PAGES (PER FILE)
               <input
                 type="number"
                 min="1"
@@ -359,53 +441,31 @@ export default function QrPrintPage({
 
           <div>
             <span
-              className="muted"
-              style={{ fontSize: "0.72rem", fontWeight: 700 }}
+              style={{
+                display: "block",
+                textAlign: "center",
+                fontSize: "0.73rem",
+                fontWeight: 800,
+                color: "#334155",
+                marginBottom: 6,
+              }}
             >
               PAYMENT METHOD (TOTAL: ₹{totalAmount})
             </span>
-            <div className="qrp-two" style={{ marginTop: 5 }}>
+            <div className="qrp-two">
               <button
                 type="button"
-                onClick={() => {
-                  setPayMethod("cash");
-                  setErr("");
-                }}
-                style={{
-                  padding: "10px 8px",
-                  borderRadius: 10,
-                  fontWeight: 700,
-                  fontSize: "0.8rem",
-                  cursor: "pointer",
-                  border:
-                    payMethod === "cash"
-                      ? "1.8px solid #0f766e"
-                      : "1px solid #cbd5e1",
-                  background: payMethod === "cash" ? "#f0fdfa" : "#ffffff",
-                  color: payMethod === "cash" ? "#0f766e" : "#334155",
-                }}
+                className={payMethod === "cash" ? "sdesk-step active" : "pay-copy-btn"}
+                onClick={() => setPayMethod("cash")}
+                style={{ borderRadius: 10 }}
               >
                 💵 Cash at Counter
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setPayMethod("upi");
-                  setErr("");
-                }}
-                style={{
-                  padding: "10px 8px",
-                  borderRadius: 10,
-                  fontWeight: 700,
-                  fontSize: "0.8rem",
-                  cursor: "pointer",
-                  border:
-                    payMethod === "upi"
-                      ? "1.8px solid #0f766e"
-                      : "1px solid #cbd5e1",
-                  background: payMethod === "upi" ? "#f0fdfa" : "#ffffff",
-                  color: payMethod === "upi" ? "#0f766e" : "#334155",
-                }}
+                className={payMethod === "upi" ? "sdesk-step active" : "pay-copy-btn"}
+                onClick={() => setPayMethod("upi")}
+                style={{ borderRadius: 10 }}
               >
                 📱 Online UPI Pay
               </button>
@@ -414,63 +474,57 @@ export default function QrPrintPage({
 
           {payMethod === "upi" && (
             <div className="pay-upi-box">
-              <div style={{ textAlign: "center" }}>
-                <strong style={{ fontSize: "0.86rem" }}>
-                  Pay ₹{totalAmount} to {settings?.shopName}
-                </strong>
-                <div className="muted" style={{ fontSize: "0.74rem" }}>
-                  UPI ID: {activeUpiId}
-                </div>
-              </div>
-
               <div className="pay-qr-frame">
-                <QRCodeSVG value={upiHref} size={150} includeMargin />
+                <QRCodeSVG value={upiUrl} size={140} includeMargin />
               </div>
-
-              <a className="upi-link" href={upiHref}>
-                UPI App se ₹{totalAmount} Pay Karein
+              <a href={upiUrl} className="upi-link">
+                UPI App se Pay Karein (₹{totalAmount})
               </a>
-
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={12}
-                placeholder="Payment ke baad 12-digit UTR daalein"
-                value={utr}
-                onChange={(e) =>
-                  setUtr(e.target.value.replace(/\D/g, "").slice(0, 12))
-                }
-              />
+              <label>
+                12-Digit UTR / Ref Number
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={12}
+                  placeholder="12 digit UTR daalein"
+                  value={utr}
+                  onChange={(e) => setUtr(e.target.value.replace(/\D/g, ""))}
+                />
+              </label>
             </div>
           )}
 
-          {err && <p className="error-text">{err}</p>}
+          {error && <p className="error-text">{error}</p>}
 
-          <button type="submit" className="qrp-submit-btn" disabled={busy}>
-            {busy
-              ? "Sending..."
-              : payMethod === "cash"
-              ? `Send Print & Pay ₹${totalAmount} at Counter`
-              : `Confirm Online Payment (₹${totalAmount})`}
+          <button
+            type="submit"
+            className="qrp-submit-btn"
+            disabled={submitting}
+          >
+            {submitting
+              ? "Sending Files..."
+              : payMethod === "upi"
+              ? `Send ${selectedFiles.length || ""} Print & Verify ₹${totalAmount}`.trim()
+              : selectedFiles.length > 1
+              ? `Send ${selectedFiles.length} Files & Pay ₹${totalAmount} at Counter`
+              : `Send Print & Pay ₹${totalAmount} at Counter`}
           </button>
         </form>
 
-                <p
-  style={{
-    margin: 0,
-    padding: "10px 16px 14px",
-    borderTop: "1px solid #e2e8f0",
-    background: "#f8fafc",
-    fontSize: "0.69rem",
-    lineHeight: 1.45,
-    color: "#64748b",
-    textAlign: "center",
-  }}
->
-  <strong>Disclaimer:</strong> Private self-service print page — kisi sarkari sanstha ya UPI brand se juda nahi hai. Upload ki gayi files ki zimmedari user ki hai.
-</p>
-
-
+        <p
+          style={{
+            margin: 0,
+            padding: "10px 16px 14px",
+            borderTop: "1px solid #e2e8f0",
+            background: "#f8fafc",
+            fontSize: "0.69rem",
+            lineHeight: 1.45,
+            color: "#64748b",
+            textAlign: "center",
+          }}
+        >
+          <strong>Disclaimer:</strong> Private self-service print page — kisi sarkari sanstha ya UPI brand se juda nahi hai. Upload ki gayi files ki zimmedari user ki hai.
+        </p>
       </div>
     </div>
   );
