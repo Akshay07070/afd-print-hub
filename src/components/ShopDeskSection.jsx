@@ -8,6 +8,7 @@ import {
 import {
   deleteCloudPrintOrder,
   fetchCloudOrderFile,
+  purgeAllCloudOrdersForShop,
 } from "../utils/cloudBridge";
 
 const escapeHtml = (value) =>
@@ -81,7 +82,6 @@ function loadImageElement(src) {
   });
 }
 
-// EXIF orientation respect + tirchi/sideways image ko seedha + light contrast cleanup
 async function normalizeImageForPrint(src, forceLandscape = false) {
   try {
     const img = await loadImageElement(src);
@@ -173,7 +173,7 @@ export default function ShopDeskSection({
       >
         <h2>🏪 My Shop &amp; Live QR Desk</h2>
         <p className="muted">
-          Premium Plan activate karte hi aapki dukan ka QR poster, live 4G/5G customer print queue, aur daily cash/UPI hisab seedha chalu ho jayega — koi extra login ya setup nahi karna padega.
+          Premium Plan activate karte hi aapki dukan ka QR poster, live 4G/5G customer print queue, aur daily cash/UPI hisab seedha chalu ho jayega.
         </p>
         <div>
           <button
@@ -213,6 +213,7 @@ export default function ShopDeskSection({
   const myOrders = orders.filter(
     (o) =>
       o.ownerPhone === user.phone ||
+      o.ownerPhone === "default" ||
       (!o.ownerPhone &&
         o.shopName &&
         o.shopName.toLowerCase() === activeShop.toLowerCase())
@@ -262,6 +263,26 @@ export default function ShopDeskSection({
     )}`
   );
 
+  const handleDeleteAllOldOrders = async () => {
+    if (!myOrders.length) {
+      setMsg("Queue pehle se khali hai.");
+      return;
+    }
+    if (
+      !window.confirm(
+        `Saare ${myOrders.length} old/pending orders permanently delete karein?`
+      )
+    ) {
+      return;
+    }
+    const ids = myOrders.map((o) => o.id);
+    const idSet = new Set(ids);
+    ids.forEach((id) => deleteOrderFile(id));
+    setOrders((prev) => prev.filter((o) => !idSet.has(o.id)));
+    await purgeAllCloudOrdersForShop(user.phone, ids);
+    setMsg("Saare purane orders permanently delete ho gaye — ab wapas nahi aayenge.");
+  };
+
   const resolveOriginalBlobOrUrl = async (order) => {
     const isPdfFile =
       Boolean(order.isPdf) ||
@@ -291,7 +312,7 @@ export default function ShopDeskSection({
         }
       }
     } catch {
-      // cloud data URL fallback neeche chalega
+      // cloud fallback neeche
     }
 
     if (order.fileUrl && String(order.fileUrl).startsWith("data:")) {
@@ -333,7 +354,6 @@ export default function ShopDeskSection({
     return { url: "", isPdfFile, revocable: false };
   };
 
-  // Ek hi A4 sheet par standard CR80 (85.6mm x 54mm) ID card Front + Back auto-arrange
   const handlePrintIdCardSheet = async (primaryOrder) => {
     const batchTs = Number(primaryOrder.createdAt) || 0;
     const siblingOrder = myOrders.find((other) => {
@@ -415,7 +435,7 @@ export default function ShopDeskSection({
 
     const { url, isPdfFile, revocable } = await resolveOriginalBlobOrUrl(order);
     if (!url) {
-      setMsg("File nahi mili. Customer ko dobara bhejne bolein.");
+      setMsg("File abhi upload ho rahi hai — 2 second baad dobara Print dabayein.");
       return;
     }
 
@@ -490,23 +510,25 @@ export default function ShopDeskSection({
   useEffect(() => {
     const mins = Number(autoDeleteMins);
     if (!mins || mins <= 0) return undefined;
-    const timer = setInterval(() => {
+    const sweepOld = () => {
       const cutoff = Date.now() - mins * 60 * 1000;
       setOrders((prev) => {
-        const removable = prev.filter(
-          (o) =>
-            o.status === "Completed" &&
-            (o.completedAt || o.createdAt || 0) < cutoff
-        );
+        const removable = prev.filter((o) => {
+          const isDone = o.status === "Completed" || o.status === "Printing";
+          const stamp = Number(o.completedAt || o.createdAt || 0);
+          return isDone && (stamp === 0 || stamp < cutoff);
+        });
         if (!removable.length) return prev;
         removable.forEach((r) => {
           deleteOrderFile(r.id);
-          deleteCloudPrintOrder(r.id, user.phone);
+          deleteCloudPrintOrder(r.id, r.ownerPhone || user.phone);
         });
         const ids = new Set(removable.map((r) => r.id));
         return prev.filter((o) => !ids.has(o.id));
       });
-    }, 15000);
+    };
+    sweepOld();
+    const timer = setInterval(sweepOld, 10000);
     return () => clearInterval(timer);
   }, [autoDeleteMins, setOrders, user.phone]);
 
@@ -881,9 +903,30 @@ export default function ShopDeskSection({
       )}
 
       <section className="panel adm-table-card">
-        <h2 className="adm-card-title">
-          🖨️ Live Print Queue ({visibleOrders.length})
-        </h2>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            marginBottom: 10,
+          }}
+        >
+          <h2 className="adm-card-title" style={{ margin: 0 }}>
+            🖨️ Live Print Queue ({visibleOrders.length})
+          </h2>
+          {myOrders.length > 0 && (
+            <button
+              type="button"
+              className="adm-act-red"
+              onClick={handleDeleteAllOldOrders}
+            >
+              🗑️ Delete All Old ({myOrders.length})
+            </button>
+          )}
+        </div>
+
         <div className="adm-table-wrap">
           <table className="adm-table">
             <thead>
@@ -993,7 +1036,10 @@ export default function ShopDeskSection({
                             className="adm-act-red"
                             onClick={() => {
                               deleteOrderFile(o.id);
-                              deleteCloudPrintOrder(o.id, user.phone);
+                              deleteCloudPrintOrder(
+                                o.id,
+                                o.ownerPhone || user.phone
+                              );
                               setOrders((prev) =>
                                 prev.filter((x) => x.id !== o.id)
                               );

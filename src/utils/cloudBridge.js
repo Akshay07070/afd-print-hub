@@ -5,6 +5,7 @@
 
 const DELETED_ORDERS_KEY = "afd_v5_deleted_orders";
 const MAX_INLINE_FILE_BYTES = 8 * 1024 * 1024;
+let cloudDeletedCache = new Set();
 
 export function cleanShopKey(phone) {
   const digits = String(phone || "").replace(/\D/g, "").slice(-10);
@@ -12,22 +13,28 @@ export function cleanShopKey(phone) {
 }
 
 export function readDeletedOrderIds() {
+  const merged = new Set(cloudDeletedCache);
   try {
     const raw = JSON.parse(localStorage.getItem(DELETED_ORDERS_KEY) || "[]");
-    return new Set(Array.isArray(raw) ? raw.map(String) : []);
+    if (Array.isArray(raw)) {
+      raw.forEach((id) => merged.add(String(id)));
+    }
   } catch {
-    return new Set();
+    // ignore storage error
   }
+  return merged;
 }
 
 export function markOrderDeleted(orderId) {
   if (!orderId) return;
+  const id = String(orderId);
+  cloudDeletedCache.add(id);
   try {
     const next = readDeletedOrderIds();
-    next.add(String(orderId));
+    next.add(id);
     localStorage.setItem(
       DELETED_ORDERS_KEY,
-      JSON.stringify(Array.from(next).slice(-400))
+      JSON.stringify(Array.from(next).slice(-500))
     );
   } catch {
     // ignore quota error
@@ -62,7 +69,7 @@ async function fetchWithRetry(url, options = {}, retries = 2) {
     } catch (err) {
       lastErr = err;
       if (attempt < retries - 1) {
-        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
       }
     }
   }
@@ -79,7 +86,7 @@ function fileToUploadDataUrl(file) {
       String(file.type || "").startsWith("image/") &&
       !/svg/i.test(String(file.type || ""));
 
-    if (!isImage || file.size <= 450 * 1024) {
+    if (!isImage || file.size <= 350 * 1024) {
       const reader = new FileReader();
       reader.onload = () =>
         resolve(typeof reader.result === "string" ? reader.result : "");
@@ -92,7 +99,7 @@ function fileToUploadDataUrl(file) {
     const img = new Image();
     img.onload = () => {
       try {
-        const maxDim = 1600;
+        const maxDim = 1400;
         const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.round(img.width * scale));
@@ -102,7 +109,7 @@ function fileToUploadDataUrl(file) {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         URL.revokeObjectURL(objUrl);
-        resolve(canvas.toDataURL("image/jpeg", 0.85));
+        resolve(canvas.toDataURL("image/jpeg", 0.8));
       } catch {
         URL.revokeObjectURL(objUrl);
         resolve("");
@@ -122,7 +129,7 @@ export function isCloudEnabled() {
 
 export async function pushCloudPrintOrder(order, rawFile) {
   if (!isCloudEnabled() || !order?.id) {
-    throw new Error("VITE_FIREBASE_DB_URL Vercel Env me set nahi hai.");
+    throw new Error("VITE_FIREBASE_DB_URL set nahi hai.");
   }
   const shopKey = cleanShopKey(order.ownerPhone);
   const embeddedUrl =
@@ -151,6 +158,19 @@ export async function pushCloudPrintOrder(order, rawFile) {
     createdAt: Number(order.createdAt) || Date.now(),
   };
 
+  // Pehle halka metadata turant save karein taaki shop screen par 1 sec me dikhe
+  const metaRes = await fetchWithRetry(
+    `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(order.id)}.json`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      body: JSON.stringify(metaPayload),
+    }
+  );
+  if (!metaRes.ok) {
+    throw new Error(`Order upload error (${metaRes.status})`);
+  }
+
   if (embeddedUrl) {
     const fileRes = await fetchWithRetry(
       `${DB_URL}/print_files/${encodeURIComponent(order.id)}.json`,
@@ -163,18 +183,6 @@ export async function pushCloudPrintOrder(order, rawFile) {
     if (!fileRes.ok) {
       throw new Error(`File upload error (${fileRes.status})`);
     }
-  }
-
-  const metaRes = await fetchWithRetry(
-    `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(order.id)}.json`,
-    {
-      method: "PUT",
-      headers: { "Content-Type": "text/plain;charset=UTF-8" },
-      body: JSON.stringify(metaPayload),
-    }
-  );
-  if (!metaRes.ok) {
-    throw new Error(`Order upload error (${metaRes.status})`);
   }
 
   return metaPayload;
@@ -214,20 +222,47 @@ export async function fetchCloudOrderFile(orderId, ownerPhone) {
 
 export async function deleteCloudPrintOrder(orderId, ownerPhone) {
   if (!orderId) return false;
-  markOrderDeleted(orderId);
+  const cleanId = String(orderId);
+  markOrderDeleted(cleanId);
+  if (!isCloudEnabled()) return false;
+  const shopKey = cleanShopKey(ownerPhone);
+  const paths = [
+    `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(cleanId)}.json`,
+    `${DB_URL}/print_orders/default/${encodeURIComponent(cleanId)}.json`,
+    `${DB_URL}/print_files/${encodeURIComponent(cleanId)}.json`,
+  ];
+  try {
+    await Promise.all(
+      paths.map((p) => fetchWithRetry(p, { method: "DELETE" }, 2).catch(() => null))
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function purgeAllCloudOrdersForShop(ownerPhone, orderIds = []) {
+  orderIds.forEach((id) => markOrderDeleted(id));
   if (!isCloudEnabled()) return false;
   const shopKey = cleanShopKey(ownerPhone);
   try {
     await Promise.all([
       fetchWithRetry(
-        `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(orderId)}.json`,
+        `${DB_URL}/print_orders/${shopKey}.json`,
         { method: "DELETE" },
         2
-      ),
+      ).catch(() => null),
       fetchWithRetry(
-        `${DB_URL}/print_files/${encodeURIComponent(orderId)}.json`,
+        `${DB_URL}/print_orders/default.json`,
         { method: "DELETE" },
         2
+      ).catch(() => null),
+      ...orderIds.map((id) =>
+        fetchWithRetry(
+          `${DB_URL}/print_files/${encodeURIComponent(id)}.json`,
+          { method: "DELETE" },
+          2
+        ).catch(() => null)
       ),
     ]);
     return true;
@@ -290,7 +325,7 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
     });
   }
 
-  const timer = setInterval(fetchAll, 2000);
+  const timer = setInterval(fetchAll, 1500);
   return () => {
     active = false;
     clearInterval(timer);
