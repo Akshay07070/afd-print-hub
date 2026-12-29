@@ -1,15 +1,41 @@
-﻿const DB_URL = String(import.meta.env.VITE_FIREBASE_DB_URL || "")
+﻿const FALLBACK_DB_URL =
+  "https://firebasedatabase.app";
+
+const DB_URL = String(import.meta.env.VITE_FIREBASE_DB_URL || FALLBACK_DB_URL)
   .trim()
   .replace(/^["']|["']$/g, "")
   .replace(/\/+$/, "");
 
 const DELETED_ORDERS_KEY = "afd_v5_deleted_orders";
+const CLEARED_BEFORE_KEY = "afd_v5_cleared_before";
 const MAX_INLINE_FILE_BYTES = 8 * 1024 * 1024;
+
 let cloudDeletedCache = new Set();
+let cloudClearedBefore = 0;
 
 export function cleanShopKey(phone) {
   const digits = String(phone || "").replace(/\D/g, "").slice(-10);
   return digits.length === 10 ? digits : "default";
+}
+
+export function getClearedBefore() {
+  let localVal = 0;
+  try {
+    localVal = Number(localStorage.getItem(CLEARED_BEFORE_KEY) || "0") || 0;
+  } catch {
+    localVal = 0;
+  }
+  return Math.max(localVal, cloudClearedBefore);
+}
+
+export function setClearedBefore(ts) {
+  const num = Number(ts) || Date.now();
+  cloudClearedBefore = Math.max(cloudClearedBefore, num);
+  try {
+    localStorage.setItem(CLEARED_BEFORE_KEY, String(cloudClearedBefore));
+  } catch {
+    // ignore quota error
+  }
 }
 
 export function readDeletedOrderIds() {
@@ -34,7 +60,7 @@ export function markOrderDeleted(orderId) {
     next.add(id);
     localStorage.setItem(
       DELETED_ORDERS_KEY,
-      JSON.stringify(Array.from(next).slice(-500))
+      JSON.stringify(Array.from(next).slice(-600))
     );
   } catch {
     // ignore quota error
@@ -43,6 +69,7 @@ export function markOrderDeleted(orderId) {
 
 export function deduplicateOrders(list) {
   const deleted = readDeletedOrderIds();
+  const cutoff = getClearedBefore();
   const seenIds = new Set();
   const result = [];
 
@@ -50,6 +77,12 @@ export function deduplicateOrders(list) {
     if (!item || !item.id) continue;
     const id = String(item.id);
     if (deleted.has(id) || seenIds.has(id)) continue;
+
+    const createdAt = Number(item.createdAt) || 0;
+    if (cutoff > 0 && (createdAt === 0 || createdAt <= cutoff)) {
+      continue;
+    }
+
     seenIds.add(id);
     result.push(item);
   }
@@ -58,7 +91,7 @@ export function deduplicateOrders(list) {
   );
 }
 
-async function fetchWithRetry(url, options = {}, retries = 2) {
+async function fetchWithRetry(url, options = {}, retries = 4) {
   let lastErr = null;
   for (let attempt = 0; attempt < retries; attempt += 1) {
     try {
@@ -69,11 +102,14 @@ async function fetchWithRetry(url, options = {}, retries = 2) {
     } catch (err) {
       lastErr = err;
       if (attempt < retries - 1) {
-        await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
       }
     }
   }
-  throw lastErr || new Error("Network error: Firebase server reachable nahi hai.");
+  throw (
+    lastErr ||
+    new Error("Internet disconnect ya sleep mode me tha. Dobara Send dabayein.")
+  );
 }
 
 function fileToUploadDataUrl(file) {
@@ -129,13 +165,15 @@ export function isCloudEnabled() {
 
 export async function pushCloudPrintOrder(order, rawFile) {
   if (!isCloudEnabled() || !order?.id) {
-    throw new Error("VITE_FIREBASE_DB_URL set nahi hai.");
+    throw new Error("Database URL configure nahi hai.");
   }
   const shopKey = cleanShopKey(order.ownerPhone);
   const embeddedUrl =
     order.fileUrl && String(order.fileUrl).startsWith("data:")
       ? order.fileUrl
       : await fileToUploadDataUrl(rawFile);
+
+  const nowTs = Math.max(Date.now(), getClearedBefore() + 10);
 
   const metaPayload = {
     id: String(order.id),
@@ -155,10 +193,9 @@ export async function pushCloudPrintOrder(order, rawFile) {
     paymentVerified: Boolean(order.paymentVerified),
     status: String(order.status || "Pending"),
     time: String(order.time || new Date().toLocaleTimeString("en-IN")),
-    createdAt: Number(order.createdAt) || Date.now(),
+    createdAt: nowTs,
   };
 
-  // Pehle halka metadata turant save karein taaki shop screen par 1 sec me dikhe
   const metaRes = await fetchWithRetry(
     `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(order.id)}.json`,
     {
@@ -226,15 +263,35 @@ export async function deleteCloudPrintOrder(orderId, ownerPhone) {
   markOrderDeleted(cleanId);
   if (!isCloudEnabled()) return false;
   const shopKey = cleanShopKey(ownerPhone);
-  const paths = [
-    `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(cleanId)}.json`,
-    `${DB_URL}/print_orders/default/${encodeURIComponent(cleanId)}.json`,
-    `${DB_URL}/print_files/${encodeURIComponent(cleanId)}.json`,
-  ];
   try {
-    await Promise.all(
-      paths.map((p) => fetchWithRetry(p, { method: "DELETE" }, 2).catch(() => null))
-    );
+    await Promise.all([
+      fetchWithRetry(
+        `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(cleanId)}.json`,
+        { method: "DELETE" },
+        2
+      ).catch(() => null),
+      fetchWithRetry(
+        `${DB_URL}/print_orders/default/${encodeURIComponent(cleanId)}.json`,
+        { method: "DELETE" },
+        2
+      ).catch(() => null),
+      fetchWithRetry(
+        `${DB_URL}/print_files/${encodeURIComponent(cleanId)}.json`,
+        { method: "DELETE" },
+        2
+      ).catch(() => null),
+      fetchWithRetry(
+        `${DB_URL}/print_orders/${shopKey}/_deleted/${encodeURIComponent(
+          cleanId
+        )}.json`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          body: "true",
+        },
+        2
+      ).catch(() => null),
+    ]);
     return true;
   } catch {
     return false;
@@ -242,19 +299,34 @@ export async function deleteCloudPrintOrder(orderId, ownerPhone) {
 }
 
 export async function purgeAllCloudOrdersForShop(ownerPhone, orderIds = []) {
+  const clearStamp = Date.now();
+  setClearedBefore(clearStamp);
   orderIds.forEach((id) => markOrderDeleted(id));
+  try {
+    localStorage.setItem("afd_v5_orders", "[]");
+  } catch {
+    // ignore
+  }
   if (!isCloudEnabled()) return false;
   const shopKey = cleanShopKey(ownerPhone);
   try {
     await Promise.all([
       fetchWithRetry(
         `${DB_URL}/print_orders/${shopKey}.json`,
-        { method: "DELETE" },
+        {
+          method: "PUT",
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          body: JSON.stringify({ _clearedBefore: clearStamp }),
+        },
         2
       ).catch(() => null),
       fetchWithRetry(
         `${DB_URL}/print_orders/default.json`,
-        { method: "DELETE" },
+        {
+          method: "PUT",
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          body: JSON.stringify({ _clearedBefore: clearStamp }),
+        },
         2
       ).catch(() => null),
       ...orderIds.map((id) =>
@@ -294,12 +366,28 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
           });
           if (!res.ok) return;
           const json = await res.json();
-          const list =
-            json && typeof json === "object"
-              ? Object.entries(json)
-                  .filter(([, v]) => v && typeof v === "object")
-                  .map(([cloudDocId, v]) => ({ ...v, cloudDocId }))
-              : [];
+          const list = [];
+          if (json && typeof json === "object") {
+            if (Number(json._clearedBefore) > 0) {
+              setClearedBefore(Number(json._clearedBefore));
+            }
+            if (json._deleted && typeof json._deleted === "object") {
+              Object.keys(json._deleted).forEach((delId) =>
+                markOrderDeleted(delId)
+              );
+            }
+            Object.entries(json).forEach(([cloudDocId, v]) => {
+              if (
+                cloudDocId.startsWith("_") ||
+                !v ||
+                typeof v !== "object" ||
+                !v.id
+              ) {
+                return;
+              }
+              list.push({ ...v, cloudDocId });
+            });
+          }
           bucketMap.set(k, list);
         })
       );
