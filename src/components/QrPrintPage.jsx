@@ -13,8 +13,6 @@ export default function QrPrintPage({
   const fileInputRef = useRef(null);
 
   const [selectedFiles, setSelectedFiles] = useState([]);
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
   const [colorMode, setColorMode] = useState("bw");
   const [sideMode, setSideMode] = useState("single");
   const [pages, setPages] = useState(1);
@@ -40,7 +38,10 @@ export default function QrPrintPage({
 
   const upiUrl =
     typeof buildUpiUrl === "function"
-      ? buildUpiUrl(totalAmount, `${settings?.shopName || "Print"} (${fileCount} file)`)
+      ? buildUpiUrl(
+          totalAmount,
+          `${settings?.shopName || "Print"} (${fileCount} file)`
+        )
       : `upi://pay?pa=${encodeURIComponent(activeUpiId || "")}&am=${totalAmount}`;
 
   const handlePickFiles = (e) => {
@@ -66,12 +67,6 @@ export default function QrPrintPage({
 
     if (!selectedFiles.length) {
       setError("Kripya kam se kam 1 PDF, JPG ya PNG file chunein.");
-      return;
-    }
-
-    const cleanPhone = customerPhone.replace(/\D/g, "").slice(-10);
-    if (customerPhone.trim() && cleanPhone.length !== 10) {
-      setError("Mobile number 10 digits ka daalein ya khali chhod dein.");
       return;
     }
 
@@ -114,8 +109,8 @@ export default function QrPrintPage({
           toolTitle: `${colorMode === "color" ? "Color" : "B&W"} • ${
             sideMode === "double" ? "Double Side" : "Single Side"
           }`,
-          customerName: customerName.trim() || "Walk-in",
-          customerPhone: cleanPhone || "Counter",
+          customerName: "Walk-in",
+          customerPhone: "Counter",
           orderType: "QR Print",
           pages: safePages,
           copies: safeCopies,
@@ -150,14 +145,17 @@ export default function QrPrintPage({
   if (sentBatch) {
     return (
       <div className="auth-screen">
-        <div className="auth-card" style={{ maxWidth: 460, textAlign: "center", gap: 12 }}>
+        <div
+          className="auth-card"
+          style={{ maxWidth: 460, textAlign: "center", gap: 12 }}
+        >
           <div className="auth-badge" style={{ margin: "0 auto" }}>
             ✅ PRINT ORDER SENT
           </div>
           <h2>{settings?.shopName || "Print Desk"}</h2>
           <p className="muted">
-            {sentBatch.tokens.length} file(s) counter queue me bhej di gayi hain. Total:{" "}
-            <strong>₹{sentBatch.totalAmount}</strong> (
+            {sentBatch.tokens.length} file(s) counter queue me bhej di gayi hain.
+            Total: <strong>₹{sentBatch.totalAmount}</strong> (
             {sentBatch.payMethod === "upi" ? "Online UPI" : "Cash at Counter"})
           </p>
 
@@ -214,7 +212,10 @@ export default function QrPrintPage({
 
   return (
     <div className="auth-screen">
-      <div className="auth-card" style={{ maxWidth: 480, padding: 0, overflow: "hidden" }}>
+      <div
+        className="auth-card"
+        style={{ maxWidth: 480, padding: 0, overflow: "hidden" }}
+      >
         <div
           style={{
             background: "linear-gradient(125deg, #03252e 0%, #0f766e 100%)",
@@ -330,28 +331,6 @@ export default function QrPrintPage({
             </div>
           )}
 
-          <div className="qrp-two">
-            <label>
-              NAME
-              <input
-                type="text"
-                placeholder="Optional"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-              />
-            </label>
-            <label>
-              MOBILE
-              <input
-                type="tel"
-                placeholder="10 digits"
-                maxLength={10}
-                value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
-              />
-            </label>
-          </div>
-
           <div>
             <span
               style={{
@@ -368,7 +347,9 @@ export default function QrPrintPage({
             <div className="qrp-two">
               <button
                 type="button"
-                className={colorMode === "bw" ? "sdesk-step active" : "pay-copy-btn"}
+                className={
+                  colorMode === "bw" ? "sdesk-step active" : "pay-copy-btn"
+                }
                 onClick={() => setColorMode("bw")}
                 style={{ borderRadius: 10 }}
               >
@@ -376,7 +357,9 @@ export default function QrPrintPage({
               </button>
               <button
                 type="button"
-                className={colorMode === "color" ? "sdesk-step active" : "pay-copy-btn"}
+                className={
+                  colorMode === "color" ? "sdesk-step active" : "pay-copy-btn"
+                }
                 onClick={() => setColorMode("color")}
                 style={{ borderRadius: 10 }}
               >
@@ -401,7 +384,9 @@ export default function QrPrintPage({
             <div className="qrp-two">
               <button
                 type="button"
-                className={sideMode === "single" ? "sdesk-step active" : "pay-copy-btn"}
+                className={
+                  sideMode === "single" ? "sdesk-step active" : "pay-copy-btn"
+                }
                 onClick={() => setSideMode("single")}
                 style={{ borderRadius: 10 }}
               >
@@ -409,7 +394,9 @@ export default function QrPrintPage({
               </button>
               <button
                 type="button"
-                className={sideMode === "double" ? "sdesk-step active" : "pay-copy-btn"}
+                className={
+                  sideMode === "double" ? "sdesk-step active" : "pay-copy-btn"
+                }
                 onClick={() => setSideMode("double")}
                 style={{ borderRadius: 10 }}
               >
@@ -455,7 +442,9 @@ export default function QrPrintPage({
             <div className="qrp-two">
               <button
                 type="button"
-                className={payMethod === "cash" ? "sdesk-step active" : "pay-copy-btn"}
+                className={
+                  payMethod === "cash" ? "sdesk-step active" : "pay-copy-btn"
+                }
                 onClick={() => setPayMethod("cash")}
                 style={{ borderRadius: 10 }}
               >
@@ -463,7 +452,9 @@ export default function QrPrintPage({
               </button>
               <button
                 type="button"
-                className={payMethod === "upi" ? "sdesk-step active" : "pay-copy-btn"}
+                className={
+                  payMethod === "upi" ? "sdesk-step active" : "pay-copy-btn"
+                }
                 onClick={() => setPayMethod("upi")}
                 style={{ borderRadius: 10 }}
               >
@@ -523,7 +514,9 @@ export default function QrPrintPage({
             textAlign: "center",
           }}
         >
-          <strong>Disclaimer:</strong> Private self-service print page — kisi sarkari sanstha ya UPI brand se juda nahi hai. Upload ki gayi files ki zimmedari user ki hai.
+          <strong>Disclaimer:</strong> Private self-service print page — kisi
+          sarkari sanstha ya UPI brand se juda nahi hai. Upload ki gayi files ki
+          zimmedari user ki hai.
         </p>
       </div>
     </div>
