@@ -26,6 +26,11 @@ const extractOrderAmount = (order) => {
 const isUpiOrder = (order) =>
   /upi|online|utr/i.test(String(order.paymentLabel || ""));
 
+const isLikelyIdCardOrder = (order) =>
+  /\b(id|card|front|back|dl|licen[cs]e|identity|smart)\b/i.test(
+    `${order?.fileName || ""} ${order?.toolTitle || ""}`
+  );
+
 const normalizeBaseUrl = (raw) => {
   const cleaned = String(raw || "").trim().replace(/\/+$/, "");
   if (!cleaned) return window.location.origin;
@@ -65,6 +70,53 @@ function dataUrlToBlob(dataUrl, fallbackMime = "application/pdf") {
     return new Blob([bytes], { type: mime });
   }
   return new Blob([decodeURIComponent(body)], { type: mime });
+}
+
+function loadImageElement(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+// EXIF orientation respect + tirchi/sideways image ko seedha + light contrast cleanup
+async function normalizeImageForPrint(src, forceLandscape = false) {
+  try {
+    const img = await loadImageElement(src);
+    const natW = img.naturalWidth || img.width;
+    const natH = img.naturalHeight || img.height;
+    if (!natW || !natH) return src;
+
+    const shouldRotate = forceLandscape && natH > natW * 1.08;
+    const targetW = shouldRotate ? natH : natW;
+    const targetH = shouldRotate ? natW : natH;
+
+    const maxEdge = 2200;
+    const scale = Math.min(1, maxEdge / Math.max(targetW, targetH));
+    const canvasW = Math.max(1, Math.round(targetW * scale));
+    const canvasH = Math.max(1, Math.round(targetH * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = canvasW;
+    canvas.height = canvasH;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvasW, canvasH);
+    ctx.filter = "contrast(1.05) brightness(1.02)";
+
+    ctx.translate(canvasW / 2, canvasH / 2);
+    if (shouldRotate) {
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(img, -canvasH / 2, -canvasW / 2, canvasH, canvasW);
+    } else {
+      ctx.drawImage(img, -canvasW / 2, -canvasH / 2, canvasW, canvasH);
+    }
+    return canvas.toDataURL("image/jpeg", 0.94);
+  } catch {
+    return src;
+  }
 }
 
 export default function ShopDeskSection({
@@ -281,6 +333,76 @@ export default function ShopDeskSection({
     return { url: "", isPdfFile, revocable: false };
   };
 
+  // Ek hi A4 sheet par standard CR80 (85.6mm x 54mm) ID card Front + Back auto-arrange
+  const handlePrintIdCardSheet = async (primaryOrder) => {
+    const batchTs = Number(primaryOrder.createdAt) || 0;
+    const siblingOrder = myOrders.find((other) => {
+      if (other.id === primaryOrder.id) return false;
+      const isOtherPdf =
+        Boolean(other.isPdf) ||
+        String(other.fileName || "").toLowerCase().endsWith(".pdf");
+      if (isOtherPdf) return false;
+      const otherTs = Number(other.createdAt) || 0;
+      const closeInTime =
+        batchTs > 0 && otherTs > 0 && Math.abs(otherTs - batchTs) < 90000;
+      return closeInTime && isLikelyIdCardOrder(other);
+    });
+
+    const frontResolved = await resolveOriginalBlobOrUrl(primaryOrder);
+    if (!frontResolved.url || frontResolved.isPdfFile) {
+      setMsg("ID Card A4 sheet ke liye JPG/PNG image chahiye.");
+      return;
+    }
+    const frontReady = await normalizeImageForPrint(frontResolved.url, true);
+    if (frontResolved.revocable) URL.revokeObjectURL(frontResolved.url);
+
+    let backReady = "";
+    if (siblingOrder) {
+      const backResolved = await resolveOriginalBlobOrUrl(siblingOrder);
+      if (backResolved.url && !backResolved.isPdfFile) {
+        backReady = await normalizeImageForPrint(backResolved.url, true);
+      }
+      if (backResolved.revocable) URL.revokeObjectURL(backResolved.url);
+    }
+
+    const markIds = new Set(
+      [primaryOrder.id, siblingOrder?.id].filter(Boolean)
+    );
+    setOrders((prev) =>
+      prev.map((x) => (markIds.has(x.id) ? { ...x, status: "Printing" } : x))
+    );
+
+    const win = window.open("", "_blank", "width=820,height=980");
+    if (!win) {
+      setMsg("Browser popup allow karein.");
+      return;
+    }
+
+    win.document.write(
+      `<!doctype html><html><head><meta charset="utf-8" /><title>ID Card A4 - ${escapeHtml(
+        primaryOrder.fileName
+      )}</title>` +
+        `<style>` +
+        `@page{size:A4 portrait;margin:12mm}` +
+        `*{box-sizing:border-box;margin:0;padding:0}` +
+        `body{background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:8mm;gap:10mm;font-family:system-ui,sans-serif}` +
+        `.row{display:flex;align-items:center;justify-content:center;gap:8mm;flex-wrap:wrap}` +
+        `.card-box{width:85.6mm;height:54mm;border:1px dashed #64748b;border-radius:3mm;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#fff;padding:1.2mm}` +
+        `.card-box img{width:100%;height:100%;object-fit:contain;display:block}` +
+        `.cap{font-size:9px;color:#64748b;text-align:center;margin-top:2mm}` +
+        `</style></head><body>` +
+        `<div class="row">` +
+        `<div><div class="card-box"><img src="${frontReady}" alt="Front" /></div><div class="cap">Front Side (85.6 × 54 mm)</div></div>` +
+        (backReady
+          ? `<div><div class="card-box"><img src="${backReady}" alt="Back" /></div><div class="cap">Back Side (85.6 × 54 mm)</div></div>`
+          : "") +
+        `</div>` +
+        `<script>setTimeout(function(){window.focus();window.print();},320);</script>` +
+        `</body></html>`
+    );
+    win.document.close();
+  };
+
   const handlePrintOrder = async (order) => {
     if (isUpiOrder(order) && !order.paymentVerified) {
       setMsg(
@@ -294,6 +416,12 @@ export default function ShopDeskSection({
     const { url, isPdfFile, revocable } = await resolveOriginalBlobOrUrl(order);
     if (!url) {
       setMsg("File nahi mili. Customer ko dobara bhejne bolein.");
+      return;
+    }
+
+    if (!isPdfFile && isLikelyIdCardOrder(order)) {
+      if (revocable) URL.revokeObjectURL(url);
+      await handlePrintIdCardSheet(order);
       return;
     }
 
@@ -316,6 +444,11 @@ export default function ShopDeskSection({
       return;
     }
 
+    const straightenedSrc = await normalizeImageForPrint(url, false);
+    if (revocable) {
+      URL.revokeObjectURL(url);
+    }
+
     const win = window.open("", "_blank", "width=900,height=700");
     if (!win) {
       setMsg("Browser popup allow karein.");
@@ -325,10 +458,10 @@ export default function ShopDeskSection({
       `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(
         order.fileName
       )}</title>` +
-        `<style>@page{margin:6mm}*{box-sizing:border-box;margin:0;padding:0}` +
+        `<style>@page{size:A4 portrait;margin:8mm}*{box-sizing:border-box;margin:0;padding:0}` +
         `html,body{width:100%;height:100%;background:#fff;display:flex;align-items:center;justify-content:center}` +
         `img{max-width:100%;max-height:100vh;width:auto;height:auto;object-fit:contain;display:block}</style></head>` +
-        `<body><img id="origImg" src="${url}" alt="${escapeHtml(
+        `<body><img id="origImg" src="${straightenedSrc}" alt="${escapeHtml(
           order.fileName
         )}" />` +
         `<script>` +
@@ -338,9 +471,6 @@ export default function ShopDeskSection({
         `</script></body></html>`
     );
     win.document.close();
-    if (revocable) {
-      setTimeout(() => URL.revokeObjectURL(url), 180000);
-    }
   };
 
   useEffect(() => {
@@ -775,6 +905,9 @@ export default function ShopDeskSection({
               ) : (
                 visibleOrders.map((o) => {
                   const needsUpiCheck = isUpiOrder(o) && !o.paymentVerified;
+                  const isPdfRow =
+                    Boolean(o.isPdf) ||
+                    String(o.fileName || "").toLowerCase().endsWith(".pdf");
                   return (
                     <tr key={o.id}>
                       <td>
@@ -839,6 +972,15 @@ export default function ShopDeskSection({
                           >
                             🖨️ Print
                           </button>
+                          {!isPdfRow && (
+                            <button
+                              type="button"
+                              className="adm-act-teal"
+                              onClick={() => handlePrintIdCardSheet(o)}
+                            >
+                              🪪 ID A4
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="adm-act-teal"
