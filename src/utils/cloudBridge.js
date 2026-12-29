@@ -51,27 +51,18 @@ export function deduplicateOrders(list) {
   );
 }
 
-async function fetchWithRetry(url, options = {}, retries = 3) {
+async function fetchWithRetry(url, options = {}, retries = 2) {
   let lastErr = null;
   for (let attempt = 0; attempt < retries; attempt += 1) {
-    const controller =
-      typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = controller
-      ? setTimeout(() => controller.abort(), 12000)
-      : null;
     try {
-      const res = await fetch(url, {
+      return await fetch(url, {
         ...options,
-        signal: controller ? controller.signal : undefined,
         cache: "no-store",
       });
-      if (timer) clearTimeout(timer);
-      return res;
     } catch (err) {
-      if (timer) clearTimeout(timer);
       lastErr = err;
       if (attempt < retries - 1) {
-        await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
       }
     }
   }
