@@ -42,6 +42,28 @@ const buildWhatsAppLink = (targetDigits, message) => {
   return `${base}?${qs}`;
 };
 
+function dataUrlToBlob(dataUrl, fallbackMime = "application/pdf") {
+  const str = String(dataUrl || "");
+  if (!str.startsWith("data:")) return null;
+  const commaIdx = str.indexOf(",");
+  if (commaIdx === -1) return null;
+  const header = str.slice(5, commaIdx);
+  const body = str.slice(commaIdx + 1);
+  const mimeMatch = header.match(/^([^;]+)/);
+  const mime = mimeMatch ? mimeMatch[1] : fallbackMime;
+  const isBase64 = /;base64/i.test(header);
+
+  if (isBase64) {
+    const binary = atob(body.replace(/\s+/g, ""));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  }
+  return new Blob([decodeURIComponent(body)], { type: mime });
+}
+
 export default function ShopDeskSection({
   user,
   defaultShopName,
@@ -185,17 +207,57 @@ export default function ShopDeskSection({
     )}`
   );
 
-  const resolveOrderUrl = async (order) => {
+  const resolveOriginalBlobOrUrl = async (order) => {
+    const isPdfFile =
+      Boolean(order.isPdf) ||
+      String(order.fileName || "").toLowerCase().endsWith(".pdf") ||
+      String(order.fileUrl || "").startsWith("data:application/pdf");
+
     try {
-      const storedBlob = await getOrderFile(order.id);
-      if (storedBlob) return URL.createObjectURL(storedBlob);
+      const stored = await getOrderFile(order.id);
+      if (stored instanceof Blob) {
+        const typedBlob =
+          isPdfFile && stored.type !== "application/pdf"
+            ? new Blob([stored], { type: "application/pdf" })
+            : stored;
+        return { url: URL.createObjectURL(typedBlob), isPdfFile, revocable: true };
+      }
+      if (typeof stored === "string" && stored.startsWith("data:")) {
+        const converted = dataUrlToBlob(
+          stored,
+          isPdfFile ? "application/pdf" : "image/png"
+        );
+        if (converted) {
+          return {
+            url: URL.createObjectURL(converted),
+            isPdfFile: isPdfFile || converted.type === "application/pdf",
+            revocable: true,
+          };
+        }
+      }
     } catch {
-      // fallback niche
+      // cloud data URL fallback neeche chalega
     }
+
+    if (order.fileUrl && String(order.fileUrl).startsWith("data:")) {
+      const converted = dataUrlToBlob(
+        order.fileUrl,
+        isPdfFile ? "application/pdf" : "image/png"
+      );
+      if (converted) {
+        return {
+          url: URL.createObjectURL(converted),
+          isPdfFile: isPdfFile || converted.type === "application/pdf",
+          revocable: true,
+        };
+      }
+    }
+
     if (order.fileUrl && !String(order.fileUrl).startsWith("blob:")) {
-      return order.fileUrl;
+      return { url: order.fileUrl, isPdfFile, revocable: false };
     }
-    return "";
+
+    return { url: "", isPdfFile, revocable: false };
   };
 
   const handlePrintOrder = async (order) => {
@@ -207,36 +269,58 @@ export default function ShopDeskSection({
       );
       return;
     }
-    const src = await resolveOrderUrl(order);
-    if (!src) {
+
+    const { url, isPdfFile, revocable } = await resolveOriginalBlobOrUrl(order);
+    if (!url) {
       setMsg("File nahi mili. Customer ko dobara bhejne bolein.");
       return;
     }
+
     setOrders((prev) =>
       prev.map((x) => (x.id === order.id ? { ...x, status: "Printing" } : x))
     );
-    const isPdfFile =
-      order.isPdf || String(order.fileName).toLowerCase().endsWith(".pdf");
+
+    if (isPdfFile) {
+      // Native Chrome PDF Viewer me original Blob URL kholne se black box nahi aata
+      const pdfTab = window.open(url, "_blank");
+      if (!pdfTab) {
+        setMsg("Browser popup allow karein.");
+        return;
+      }
+      setMsg(
+        `Original PDF "${order.fileName}" naye tab me khul gayi hai — Print karne ke liye Ctrl + P dabayein.`
+      );
+      if (revocable) {
+        setTimeout(() => URL.revokeObjectURL(url), 180000);
+      }
+      return;
+    }
+
     const win = window.open("", "_blank", "width=900,height=700");
     if (!win) {
       setMsg("Browser popup allow karein.");
       return;
     }
-    if (isPdfFile) {
-      win.document.write(
-        `<!doctype html><html><head><title>${escapeHtml(
-          order.fileName
-        )}</title></head><body style="margin:0"><iframe src="${src}" style="border:0;width:100vw;height:100vh" onload="setTimeout(function(){window.print();},400)"></iframe></body></html>`
-      );
-      win.document.close();
-      return;
-    }
     win.document.write(
-      `<!doctype html><html><head><title>${escapeHtml(
+      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(
         order.fileName
-      )}</title><style>@page{margin:0}body{margin:0;display:grid;place-items:center;min-height:100vh;background:#fff}img{max-width:100%;max-height:100vh;object-fit:contain}</style></head><body><img src="${src}" onload="setTimeout(function(){window.print();},250)" /></body></html>`
+      )}</title>` +
+        `<style>@page{margin:6mm}*{box-sizing:border-box;margin:0;padding:0}` +
+        `html,body{width:100%;height:100%;background:#fff;display:flex;align-items:center;justify-content:center}` +
+        `img{max-width:100%;max-height:100vh;width:auto;height:auto;object-fit:contain;display:block}</style></head>` +
+        `<body><img id="origImg" src="${url}" alt="${escapeHtml(
+          order.fileName
+        )}" />` +
+        `<script>` +
+        `const im=document.getElementById("origImg");` +
+        `const run=()=>setTimeout(()=>{window.focus();window.print();},300);` +
+        `if(im.complete && im.naturalWidth>0){run();}else{im.onload=run;}` +
+        `</script></body></html>`
     );
     win.document.close();
+    if (revocable) {
+      setTimeout(() => URL.revokeObjectURL(url), 180000);
+    }
   };
 
   useEffect(() => {
@@ -400,7 +484,7 @@ export default function ShopDeskSection({
         `.url{font-family:monospace;font-size:11px;color:#475569;margin-top:4px;word-break:break-all}` +
         `</style></head><body>` +
         `<div class="poster">` +
-        `<div class="head"><div class="badge">सेल्फ-सर्व्हिस QR प्रिंट • SELF-SERVICE PRINT</div><h1>${safeShop}</h1><p>PDF • फोटो • आधार • पॅन कार्ड • ऑनलाइन फॉर्म प्रिंट</p></div>` +
+        `<div class="head"><div class="badge">सेल्फ-सर्व्हिस QR प्रिंट • SELF-SERVICE PRINT</div><h1>${safeShop}</h1><p>PDF • फोटो • फोटो ID • फॉर्म प्रिंट</p></div>` +
         `<div class="mid">` +
         `<div class="mr">QR स्कॅन करा आणि प्रिंट पाठवा</div>` +
         `<div class="hi">QR स्कैन करें और प्रिंट भेजें</div>` +
