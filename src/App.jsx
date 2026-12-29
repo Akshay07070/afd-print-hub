@@ -272,20 +272,22 @@ export default function App() {
 
     let unsubCloudOrders = () => {};
     let unsubCloudPlans = () => {};
-    if (isCloudEnabled()) {
+    if (isCloudEnabled() && !isQrPrint && !isDisplay) {
       unsubCloudOrders = subscribeCloudPrintOrders((cloudRows) => {
         setOrders((prev) => deduplicateOrders([...cloudRows, ...prev]));
         if (cloudRows.length && (isAdmin || tab === "shop")) playBeep();
       }, user.phone);
-      unsubCloudPlans = subscribeCloudPlanRequests((cloudReqs) => {
-        if (!cloudReqs.length) return;
-        setPlanRequests((prev) => {
-          const cloudIds = new Set(cloudReqs.map((r) => r.id));
-          const localOnly = prev.filter((p) => !cloudIds.has(p.id));
-          return [...cloudReqs, ...localOnly];
+      if (isAdmin) {
+        unsubCloudPlans = subscribeCloudPlanRequests((cloudReqs) => {
+          if (!cloudReqs.length) return;
+          setPlanRequests((prev) => {
+            const cloudIds = new Set(cloudReqs.map((r) => r.id));
+            const localOnly = prev.filter((p) => !cloudIds.has(p.id));
+            return [...cloudReqs, ...localOnly];
+          });
+          if (cloudReqs[0]?.status === "Pending Approval") playBeep();
         });
-        if (isAdmin && cloudReqs[0]?.status === "Pending Approval") playBeep();
-      });
+      }
     }
 
     return () => {
@@ -293,7 +295,7 @@ export default function App() {
       unsubCloudOrders();
       unsubCloudPlans();
     };
-  }, [isAdmin, tab, user.phone]);
+  }, [isAdmin, isQrPrint, isDisplay, tab, user.phone]);
 
   useEffect(
     () => localStorage.setItem("afd_v5_user", JSON.stringify(user)),
