@@ -91,27 +91,6 @@ export function deduplicateOrders(list) {
   );
 }
 
-async function fetchWithRetry(url, options = {}, retries = 4) {
-  let lastErr = null;
-  for (let attempt = 0; attempt < retries; attempt += 1) {
-    try {
-      return await fetch(url, {
-        ...options,
-        cache: "no-store",
-      });
-    } catch (err) {
-      lastErr = err;
-      if (attempt < retries - 1) {
-        await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
-      }
-    }
-  }
-  throw (
-    lastErr ||
-    new Error("Internet disconnect ya sleep mode me tha. Dobara Send dabayein.")
-  );
-}
-
 function fileToUploadDataUrl(file) {
   return new Promise((resolve) => {
     if (!file || file.size > MAX_INLINE_FILE_BYTES) {
@@ -174,6 +153,7 @@ export async function pushCloudPrintOrder(order, rawFile) {
       : await fileToUploadDataUrl(rawFile);
 
   const nowTs = Math.max(Date.now(), getClearedBefore() + 10);
+  const safeId = encodeURIComponent(String(order.id));
 
   const metaPayload = {
     id: String(order.id),
@@ -196,29 +176,43 @@ export async function pushCloudPrintOrder(order, rawFile) {
     createdAt: nowTs,
   };
 
-  const metaRes = await fetchWithRetry(
-    `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(order.id)}.json`,
-    {
-      method: "PUT",
-      headers: { "Content-Type": "text/plain;charset=UTF-8" },
-      body: JSON.stringify(metaPayload),
-    }
-  );
-  if (!metaRes.ok) {
-    throw new Error(`Order upload error (${metaRes.status})`);
+  const multiPatch = {
+    [`print_orders/${shopKey}/${safeId}`]: metaPayload,
+  };
+  if (embeddedUrl) {
+    multiPatch[`print_files/${safeId}`] = embeddedUrl;
   }
 
-  if (embeddedUrl) {
-    const fileRes = await fetchWithRetry(
-      `${DB_URL}/print_files/${encodeURIComponent(order.id)}.json`,
+  const res = await fetch(`${DB_URL}/.json`, {
+    method: "PATCH",
+    headers: { "Content-Type": "text/plain;charset=UTF-8" },
+    body: JSON.stringify(multiPatch),
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const metaRes = await fetch(
+      `${DB_URL}/print_orders/${shopKey}/${safeId}.json`,
       {
         method: "PUT",
         headers: { "Content-Type": "text/plain;charset=UTF-8" },
-        body: JSON.stringify(embeddedUrl),
+        body: JSON.stringify(metaPayload),
+        cache: "no-store",
       }
     );
-    if (!fileRes.ok) {
-      throw new Error(`File upload error (${fileRes.status})`);
+    if (!metaRes.ok) {
+      throw new Error(`Order upload error (${metaRes.status})`);
+    }
+    if (embeddedUrl) {
+      const fileRes = await fetch(`${DB_URL}/print_files/${safeId}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify(embeddedUrl),
+        cache: "no-store",
+      });
+      if (!fileRes.ok) {
+        throw new Error(`File upload error (${fileRes.status})`);
+      }
     }
   }
 
@@ -228,8 +222,9 @@ export async function pushCloudPrintOrder(order, rawFile) {
 export async function fetchCloudOrderFile(orderId, ownerPhone) {
   if (!isCloudEnabled() || !orderId) return "";
   try {
-    const res = await fetchWithRetry(
-      `${DB_URL}/print_files/${encodeURIComponent(orderId)}.json`
+    const res = await fetch(
+      `${DB_URL}/print_files/${encodeURIComponent(orderId)}.json`,
+      { cache: "no-store" }
     );
     if (res.ok) {
       const val = await res.json();
@@ -242,10 +237,11 @@ export async function fetchCloudOrderFile(orderId, ownerPhone) {
   const keys = Array.from(new Set([cleanShopKey(ownerPhone), "default"]));
   for (const key of keys) {
     try {
-      const res = await fetchWithRetry(
+      const res = await fetch(
         `${DB_URL}/print_orders/${key}/${encodeURIComponent(
           orderId
-        )}/fileUrl.json`
+        )}/fileUrl.json`,
+        { cache: "no-store" }
       );
       if (!res.ok) continue;
       const val = await res.json();
@@ -265,22 +261,19 @@ export async function deleteCloudPrintOrder(orderId, ownerPhone) {
   const shopKey = cleanShopKey(ownerPhone);
   try {
     await Promise.all([
-      fetchWithRetry(
+      fetch(
         `${DB_URL}/print_orders/${shopKey}/${encodeURIComponent(cleanId)}.json`,
-        { method: "DELETE" },
-        2
+        { method: "DELETE", cache: "no-store" }
       ).catch(() => null),
-      fetchWithRetry(
+      fetch(
         `${DB_URL}/print_orders/default/${encodeURIComponent(cleanId)}.json`,
-        { method: "DELETE" },
-        2
+        { method: "DELETE", cache: "no-store" }
       ).catch(() => null),
-      fetchWithRetry(
-        `${DB_URL}/print_files/${encodeURIComponent(cleanId)}.json`,
-        { method: "DELETE" },
-        2
-      ).catch(() => null),
-      fetchWithRetry(
+      fetch(`${DB_URL}/print_files/${encodeURIComponent(cleanId)}.json`, {
+        method: "DELETE",
+        cache: "no-store",
+      }).catch(() => null),
+      fetch(
         `${DB_URL}/print_orders/${shopKey}/_deleted/${encodeURIComponent(
           cleanId
         )}.json`,
@@ -288,8 +281,8 @@ export async function deleteCloudPrintOrder(orderId, ownerPhone) {
           method: "PUT",
           headers: { "Content-Type": "text/plain;charset=UTF-8" },
           body: "true",
-        },
-        2
+          cache: "no-store",
+        }
       ).catch(() => null),
     ]);
     return true;
@@ -311,30 +304,23 @@ export async function purgeAllCloudOrdersForShop(ownerPhone, orderIds = []) {
   const shopKey = cleanShopKey(ownerPhone);
   try {
     await Promise.all([
-      fetchWithRetry(
-        `${DB_URL}/print_orders/${shopKey}.json`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "text/plain;charset=UTF-8" },
-          body: JSON.stringify({ _clearedBefore: clearStamp }),
-        },
-        2
-      ).catch(() => null),
-      fetchWithRetry(
-        `${DB_URL}/print_orders/default.json`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "text/plain;charset=UTF-8" },
-          body: JSON.stringify({ _clearedBefore: clearStamp }),
-        },
-        2
-      ).catch(() => null),
+      fetch(`${DB_URL}/print_orders/${shopKey}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify({ _clearedBefore: clearStamp }),
+        cache: "no-store",
+      }).catch(() => null),
+      fetch(`${DB_URL}/print_orders/default.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify({ _clearedBefore: clearStamp }),
+        cache: "no-store",
+      }).catch(() => null),
       ...orderIds.map((id) =>
-        fetchWithRetry(
-          `${DB_URL}/print_files/${encodeURIComponent(id)}.json`,
-          { method: "DELETE" },
-          2
-        ).catch(() => null)
+        fetch(`${DB_URL}/print_files/${encodeURIComponent(id)}.json`, {
+          method: "DELETE",
+          cache: "no-store",
+        }).catch(() => null)
       ),
     ]);
     return true;
@@ -423,7 +409,7 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
 
 export async function pushCloudPlanRequest(req) {
   if (!isCloudEnabled() || !req?.id) return null;
-  const res = await fetchWithRetry(
+  const res = await fetch(
     `${DB_URL}/plan_requests/${encodeURIComponent(req.id)}.json`,
     {
       method: "PUT",
@@ -432,6 +418,7 @@ export async function pushCloudPlanRequest(req) {
         ...req,
         createdAt: req.createdAt || Date.now(),
       }),
+      cache: "no-store",
     }
   );
   if (!res.ok) throw new Error("Cloud plan request save fail hua.");
@@ -470,12 +457,13 @@ export function subscribeCloudPlanRequests(onData) {
 
 export async function updateCloudPlanStatus(cloudDocId, status) {
   if (!isCloudEnabled() || !cloudDocId) return null;
-  const res = await fetchWithRetry(
+  const res = await fetch(
     `${DB_URL}/plan_requests/${encodeURIComponent(cloudDocId)}.json`,
     {
       method: "PATCH",
       headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify({ status }),
+      cache: "no-store",
     }
   );
   return res.ok ? res.json() : null;
