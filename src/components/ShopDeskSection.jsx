@@ -5,7 +5,10 @@ import {
   getOrderFile,
   saveOrderFile,
 } from "../utils/orderFilesDb";
-import { deleteCloudPrintOrder } from "../utils/cloudBridge";
+import {
+  deleteCloudPrintOrder,
+  fetchCloudOrderFile,
+} from "../utils/cloudBridge";
 
 const escapeHtml = (value) =>
   String(value || "")
@@ -225,7 +228,7 @@ export default function ShopDeskSection({
       if (typeof stored === "string" && stored.startsWith("data:")) {
         const converted = dataUrlToBlob(
           stored,
-          isPdfFile ? "application/pdf" : "image/png"
+          isPdfFile ? "application/pdf" : "image/jpeg"
         );
         if (converted) {
           return {
@@ -242,7 +245,25 @@ export default function ShopDeskSection({
     if (order.fileUrl && String(order.fileUrl).startsWith("data:")) {
       const converted = dataUrlToBlob(
         order.fileUrl,
-        isPdfFile ? "application/pdf" : "image/png"
+        isPdfFile ? "application/pdf" : "image/jpeg"
+      );
+      if (converted) {
+        return {
+          url: URL.createObjectURL(converted),
+          isPdfFile: isPdfFile || converted.type === "application/pdf",
+          revocable: true,
+        };
+      }
+    }
+
+    const cloudDataUrl = await fetchCloudOrderFile(
+      order.id,
+      order.ownerPhone || user.phone
+    );
+    if (cloudDataUrl && cloudDataUrl.startsWith("data:")) {
+      const converted = dataUrlToBlob(
+        cloudDataUrl,
+        isPdfFile ? "application/pdf" : "image/jpeg"
       );
       if (converted) {
         return {
@@ -281,7 +302,6 @@ export default function ShopDeskSection({
     );
 
     if (isPdfFile) {
-      // Native Chrome PDF Viewer me original Blob URL kholne se black box nahi aata
       const pdfTab = window.open(url, "_blank");
       if (!pdfTab) {
         setMsg("Browser popup allow karein.");

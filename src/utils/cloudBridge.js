@@ -12,11 +12,11 @@ const REFRESH_ENDPOINT =
 
 const SESSION_KEY = "afd_v5_auto_cloud";
 const DELETED_ORDERS_KEY = "afd_v5_deleted_orders";
-const MAX_INLINE_FILE_BYTES = 6 * 1024 * 1024;
+const MAX_INLINE_FILE_BYTES = 8 * 1024 * 1024;
 
 let inflightAuth = null;
 
-function cleanShopKey(phone) {
+export function cleanShopKey(phone) {
   const digits = String(phone || "").replace(/\D/g, "").slice(-10);
   return digits.length === 10 ? digits : "default";
 }
@@ -56,7 +56,6 @@ export function deduplicateOrders(list) {
 
     const fp = [
       cleanShopKey(item.ownerPhone),
-      String(item.customerPhone || "").replace(/\D/g, "").slice(-10),
       String(item.fileName || "").trim().toLowerCase(),
       Number(item.pages) || 1,
       Number(item.copies) || 1,
@@ -64,7 +63,7 @@ export function deduplicateOrders(list) {
 
     const ts = Number(item.createdAt) || 0;
     const prevTs = seenFingerprints.get(fp);
-    if (prevTs !== undefined && ts > 0 && Math.abs(prevTs - ts) < 120000) {
+    if (prevTs !== undefined && ts > 0 && Math.abs(prevTs - ts) < 15000) {
       continue;
     }
     if (ts > 0) {
@@ -176,7 +175,7 @@ export async function pushCloudPrintOrder(order, rawFile) {
   if (!isCloudEnabled() || !order?.id) return null;
   const shopKey = cleanShopKey(order.ownerPhone);
   const embeddedUrl =
-    order.fileUrl && !String(order.fileUrl).startsWith("blob:")
+    order.fileUrl && String(order.fileUrl).startsWith("data:")
       ? order.fileUrl
       : await readFileAsDataUrl(rawFile);
 
@@ -198,6 +197,31 @@ export async function pushCloudPrintOrder(order, rawFile) {
   });
   if (!res.ok) throw new Error("Cloud print order upload fail hua.");
   return res.json();
+}
+
+export async function fetchCloudOrderFile(orderId, ownerPhone) {
+  if (!isCloudEnabled() || !orderId) return "";
+  const token = await getAutoToken();
+  const authQuery = token ? `?auth=${encodeURIComponent(token)}` : "";
+  const keys = Array.from(new Set([cleanShopKey(ownerPhone), "default"]));
+
+  for (const key of keys) {
+    try {
+      const res = await fetch(
+        `${DB_URL}/print_orders/${key}/${encodeURIComponent(
+          orderId
+        )}/fileUrl.json${authQuery}`
+      );
+      if (!res.ok) continue;
+      const val = await res.json();
+      if (typeof val === "string" && val.length > 20) {
+        return val;
+      }
+    } catch {
+      // agla key try hoga
+    }
+  }
+  return "";
 }
 
 export async function deleteCloudPrintOrder(orderId, ownerPhone) {
@@ -231,6 +255,7 @@ export async function deleteCloudPrintOrder(orderId, ownerPhone) {
 export function subscribeCloudPrintOrders(onData, ownerPhone) {
   if (!isCloudEnabled() || typeof onData !== "function") return () => {};
   const shopKey = cleanShopKey(ownerPhone);
+  const keys = shopKey === "default" ? ["default"] : [shopKey, "default"];
   let active = true;
   let lastSig = "";
 
@@ -238,12 +263,26 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
     try {
       const token = await getAutoToken();
       if (!token || !active) return;
-      const url = `${DB_URL}/print_orders/${shopKey}.json?auth=${encodeURIComponent(
-        token
-      )}`;
-      const res = await fetch(url);
-      if (!res.ok || !active) return;
-      const rows = normalizeRows(await res.json());
+      const collected = [];
+      for (const k of keys) {
+        const res = await fetch(
+          `${DB_URL}/print_orders/${k}.json?auth=${encodeURIComponent(token)}`
+        );
+        if (!res.ok) continue;
+        const json = await res.json();
+        if (json && typeof json === "object") {
+          Object.entries(json).forEach(([cloudDocId, val]) => {
+            if (val && typeof val === "object") {
+              collected.push({ ...val, cloudDocId });
+            }
+          });
+        }
+      }
+      if (!active) return;
+      collected.sort(
+        (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)
+      );
+      const rows = deduplicateOrders(collected);
       const sig = rows.map((r) => `${r.id}:${r.status}`).join("|");
       if (sig !== lastSig) {
         lastSig = sig;
@@ -255,7 +294,7 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
   };
 
   poll();
-  const timer = setInterval(poll, 3000);
+  const timer = setInterval(poll, 1500);
   return () => {
     active = false;
     clearInterval(timer);
