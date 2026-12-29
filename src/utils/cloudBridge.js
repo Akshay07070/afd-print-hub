@@ -1,5 +1,5 @@
 ﻿const FALLBACK_DB_URL =
-  "https://afdprinthub-default-rtdb.asia-southeast1.firebasedatabase.app";
+  "https://afdprinthub-default-rtdb.asia-southeast1.firebasedatabase.app/";
 
 const DB_URL = String(import.meta.env.VITE_FIREBASE_DB_URL || FALLBACK_DB_URL)
   .trim()
@@ -11,7 +11,12 @@ const CLEARED_BEFORE_KEY = "afd_v5_cleared_before";
 const MAX_INLINE_FILE_BYTES = 8 * 1024 * 1024;
 
 let cloudDeletedCache = new Set();
-let cloudClearedBefore = 0;
+
+try {
+  localStorage.removeItem(CLEARED_BEFORE_KEY);
+} catch {
+  // ignore storage error
+}
 
 export function cleanShopKey(phone) {
   const digits = String(phone || "").replace(/\D/g, "").slice(-10);
@@ -19,22 +24,14 @@ export function cleanShopKey(phone) {
 }
 
 export function getClearedBefore() {
-  let localVal = 0;
-  try {
-    localVal = Number(localStorage.getItem(CLEARED_BEFORE_KEY) || "0") || 0;
-  } catch {
-    localVal = 0;
-  }
-  return Math.max(localVal, cloudClearedBefore);
+  return 0;
 }
 
-export function setClearedBefore(ts) {
-  const num = Number(ts) || Date.now();
-  cloudClearedBefore = Math.max(cloudClearedBefore, num);
+export function setClearedBefore() {
   try {
-    localStorage.setItem(CLEARED_BEFORE_KEY, String(cloudClearedBefore));
+    localStorage.removeItem(CLEARED_BEFORE_KEY);
   } catch {
-    // ignore quota error
+    // ignore storage error
   }
 }
 
@@ -69,7 +66,6 @@ export function markOrderDeleted(orderId) {
 
 export function deduplicateOrders(list) {
   const deleted = readDeletedOrderIds();
-  const cutoff = getClearedBefore();
   const seenIds = new Set();
   const result = [];
 
@@ -77,12 +73,6 @@ export function deduplicateOrders(list) {
     if (!item || !item.id) continue;
     const id = String(item.id);
     if (deleted.has(id) || seenIds.has(id)) continue;
-
-    const createdAt = Number(item.createdAt) || 0;
-    if (cutoff > 0 && (createdAt === 0 || createdAt <= cutoff)) {
-      continue;
-    }
-
     seenIds.add(id);
     result.push(item);
   }
@@ -152,7 +142,6 @@ export async function pushCloudPrintOrder(order, rawFile) {
       ? order.fileUrl
       : await fileToUploadDataUrl(rawFile);
 
-  const nowTs = Math.max(Date.now(), getClearedBefore() + 10);
   const safeId = encodeURIComponent(String(order.id));
 
   const metaPayload = {
@@ -173,7 +162,7 @@ export async function pushCloudPrintOrder(order, rawFile) {
     paymentVerified: Boolean(order.paymentVerified),
     status: String(order.status || "Pending"),
     time: String(order.time || new Date().toLocaleTimeString("en-IN")),
-    createdAt: nowTs,
+    createdAt: Number(order.createdAt) || Date.now(),
   };
 
   const multiPatch = {
@@ -292,28 +281,35 @@ export async function deleteCloudPrintOrder(orderId, ownerPhone) {
 }
 
 export async function purgeAllCloudOrdersForShop(ownerPhone, orderIds = []) {
-  const clearStamp = Date.now();
-  setClearedBefore(clearStamp);
-  orderIds.forEach((id) => markOrderDeleted(id));
+  const deletedMap = {};
+  orderIds.forEach((id) => {
+    const cleanId = String(id);
+    markOrderDeleted(cleanId);
+    deletedMap[cleanId] = true;
+  });
   try {
     localStorage.setItem("afd_v5_orders", "[]");
+    localStorage.removeItem(CLEARED_BEFORE_KEY);
   } catch {
     // ignore
   }
   if (!isCloudEnabled()) return false;
   const shopKey = cleanShopKey(ownerPhone);
+  const resetNode = Object.keys(deletedMap).length
+    ? { _deleted: deletedMap }
+    : null;
   try {
     await Promise.all([
       fetch(`${DB_URL}/print_orders/${shopKey}.json`, {
         method: "PUT",
         headers: { "Content-Type": "text/plain;charset=UTF-8" },
-        body: JSON.stringify({ _clearedBefore: clearStamp }),
+        body: JSON.stringify(resetNode),
         cache: "no-store",
       }).catch(() => null),
       fetch(`${DB_URL}/print_orders/default.json`, {
         method: "PUT",
         headers: { "Content-Type": "text/plain;charset=UTF-8" },
-        body: JSON.stringify({ _clearedBefore: clearStamp }),
+        body: JSON.stringify(resetNode),
         cache: "no-store",
       }).catch(() => null),
       ...orderIds.map((id) =>
@@ -354,9 +350,6 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
           const json = await res.json();
           const list = [];
           if (json && typeof json === "object") {
-            if (Number(json._clearedBefore) > 0) {
-              setClearedBefore(Number(json._clearedBefore));
-            }
             if (json._deleted && typeof json._deleted === "object") {
               Object.keys(json._deleted).forEach((delId) =>
                 markOrderDeleted(delId)
