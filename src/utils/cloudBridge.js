@@ -1,11 +1,27 @@
 ﻿const DELETED_ORDERS_KEY = "afd_v5_deleted_orders";
 const MAX_INLINE_FILE_BYTES = 4 * 1024 * 1024;
+const CHUNK_SIZE = 180 * 1024;
 
 let cloudDeletedCache = new Set();
 
 function cloudUrl(dbPath) {
   const clean = String(dbPath || "").replace(/^\/+/, "");
   return `/api/cloud?path=${encodeURIComponent(clean)}`;
+}
+
+async function safeFetch(url, options = {}, retries = 3) {
+  let lastErr = null;
+  for (let i = 0; i < retries; i += 1) {
+    try {
+      return await fetch(url, { ...options, cache: "no-store" });
+    } catch (err) {
+      lastErr = err;
+      if (i < retries - 1) {
+        await new Promise((r) => setTimeout(r, 350 * (i + 1)));
+      }
+    }
+  }
+  throw lastErr || new Error("Network connection drop hua. Dobara try karein.");
 }
 
 export function cleanShopKey(phone) {
@@ -75,7 +91,7 @@ function fileToUploadDataUrl(file) {
       String(file.type || "").startsWith("image/") &&
       !/svg/i.test(String(file.type || ""));
 
-    if (!isImage || file.size <= 300 * 1024) {
+    if (!isImage || file.size <= 220 * 1024) {
       const reader = new FileReader();
       reader.onload = () =>
         resolve(typeof reader.result === "string" ? reader.result : "");
@@ -88,7 +104,7 @@ function fileToUploadDataUrl(file) {
     const img = new Image();
     img.onload = () => {
       try {
-        const maxDim = 1400;
+        const maxDim = 1350;
         const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.round(img.width * scale));
@@ -98,7 +114,7 @@ function fileToUploadDataUrl(file) {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         URL.revokeObjectURL(objUrl);
-        resolve(canvas.toDataURL("image/jpeg", 0.8));
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
       } catch {
         URL.revokeObjectURL(objUrl);
         resolve("");
@@ -128,6 +144,37 @@ export async function pushCloudPrintOrder(order, rawFile) {
 
   const safeId = encodeURIComponent(String(order.id));
 
+  if (embeddedUrl) {
+    const parts = [];
+    for (let pos = 0; pos < embeddedUrl.length; pos += CHUNK_SIZE) {
+      parts.push(embeddedUrl.slice(pos, pos + CHUNK_SIZE));
+    }
+    for (let idx = 0; idx < parts.length; idx += 1) {
+      const chunkRes = await safeFetch(
+        cloudUrl(`print_files/${safeId}/chunks/${idx}.json`),
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ d: parts[idx] }),
+        }
+      );
+      if (!chunkRes.ok) {
+        throw new Error(`File upload error (${chunkRes.status})`);
+      }
+    }
+    const countRes = await safeFetch(
+      cloudUrl(`print_files/${safeId}/count.json`),
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parts.length),
+      }
+    );
+    if (!countRes.ok) {
+      throw new Error(`File upload error (${countRes.status})`);
+    }
+  }
+
   const metaPayload = {
     id: String(order.id),
     tokenNo: String(order.tokenNo || ""),
@@ -149,25 +196,12 @@ export async function pushCloudPrintOrder(order, rawFile) {
     createdAt: Number(order.createdAt) || Date.now(),
   };
 
-  if (embeddedUrl) {
-    const fileRes = await fetch(cloudUrl(`print_files/${safeId}.json`), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(embeddedUrl),
-      cache: "no-store",
-    });
-    if (!fileRes.ok) {
-      throw new Error(`File upload error (${fileRes.status})`);
-    }
-  }
-
-  const metaRes = await fetch(
+  const metaRes = await safeFetch(
     cloudUrl(`print_orders/${shopKey}/${safeId}.json`),
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(metaPayload),
-      cache: "no-store",
     }
   );
   if (!metaRes.ok) {
@@ -179,14 +213,21 @@ export async function pushCloudPrintOrder(order, rawFile) {
 
 export async function fetchCloudOrderFile(orderId, ownerPhone) {
   if (!orderId) return "";
+  const safeId = encodeURIComponent(String(orderId));
   try {
-    const res = await fetch(
-      cloudUrl(`print_files/${encodeURIComponent(orderId)}.json`),
-      { cache: "no-store" }
-    );
+    const res = await safeFetch(cloudUrl(`print_files/${safeId}.json`));
     if (res.ok) {
       const val = await res.json();
       if (typeof val === "string" && val.length > 20) return val;
+      if (val && typeof val === "object" && val.chunks) {
+        const total = Number(val.count) || Object.keys(val.chunks).length;
+        let joined = "";
+        for (let i = 0; i < total; i += 1) {
+          const entry = val.chunks[i];
+          joined += typeof entry === "string" ? entry : entry?.d || "";
+        }
+        if (joined.length > 20) return joined;
+      }
     }
   } catch {
     // legacy fallback niche
@@ -195,11 +236,8 @@ export async function fetchCloudOrderFile(orderId, ownerPhone) {
   const keys = Array.from(new Set([cleanShopKey(ownerPhone), "default"]));
   for (const key of keys) {
     try {
-      const res = await fetch(
-        cloudUrl(
-          `print_orders/${key}/${encodeURIComponent(orderId)}/fileUrl.json`
-        ),
-        { cache: "no-store" }
+      const res = await safeFetch(
+        cloudUrl(`print_orders/${key}/${safeId}/fileUrl.json`)
       );
       if (!res.ok) continue;
       const val = await res.json();
@@ -218,28 +256,31 @@ export async function deleteCloudPrintOrder(orderId, ownerPhone) {
   const shopKey = cleanShopKey(ownerPhone);
   try {
     await Promise.all([
-      fetch(cloudUrl(`print_orders/${shopKey}/${encodeURIComponent(cleanId)}.json`), {
-        method: "DELETE",
-        cache: "no-store",
-      }).catch(() => null),
-      fetch(cloudUrl(`print_orders/default/${encodeURIComponent(cleanId)}.json`), {
-        method: "DELETE",
-        cache: "no-store",
-      }).catch(() => null),
-      fetch(cloudUrl(`print_files/${encodeURIComponent(cleanId)}.json`), {
-        method: "DELETE",
-        cache: "no-store",
-      }).catch(() => null),
-      fetch(
+      safeFetch(
+        cloudUrl(`print_orders/${shopKey}/${encodeURIComponent(cleanId)}.json`),
+        { method: "DELETE" },
+        2
+      ).catch(() => null),
+      safeFetch(
+        cloudUrl(`print_orders/default/${encodeURIComponent(cleanId)}.json`),
+        { method: "DELETE" },
+        2
+      ).catch(() => null),
+      safeFetch(
+        cloudUrl(`print_files/${encodeURIComponent(cleanId)}.json`),
+        { method: "DELETE" },
+        2
+      ).catch(() => null),
+      safeFetch(
         cloudUrl(
           `print_orders/${shopKey}/_deleted/${encodeURIComponent(cleanId)}.json`
         ),
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: "true",
-          cache: "no-store",
-        }
+          body: JSON.stringify(true),
+        },
+        2
       ).catch(() => null),
     ]);
     return true;
@@ -266,23 +307,30 @@ export async function purgeAllCloudOrdersForShop(ownerPhone, orderIds = []) {
     : null;
   try {
     await Promise.all([
-      fetch(cloudUrl(`print_orders/${shopKey}.json`), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(resetNode),
-        cache: "no-store",
-      }).catch(() => null),
-      fetch(cloudUrl("print_orders/default.json"), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(resetNode),
-        cache: "no-store",
-      }).catch(() => null),
+      safeFetch(
+        cloudUrl(`print_orders/${shopKey}.json`),
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(resetNode),
+        },
+        2
+      ).catch(() => null),
+      safeFetch(
+        cloudUrl("print_orders/default.json"),
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(resetNode),
+        },
+        2
+      ).catch(() => null),
       ...orderIds.map((id) =>
-        fetch(cloudUrl(`print_files/${encodeURIComponent(id)}.json`), {
-          method: "DELETE",
-          cache: "no-store",
-        }).catch(() => null)
+        safeFetch(
+          cloudUrl(`print_files/${encodeURIComponent(id)}.json`),
+          { method: "DELETE" },
+          2
+        ).catch(() => null)
       ),
     ]);
     return true;
@@ -345,7 +393,7 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
 
 export async function pushCloudPlanRequest(req) {
   if (!req?.id) return null;
-  const res = await fetch(
+  const res = await safeFetch(
     cloudUrl(`plan_requests/${encodeURIComponent(req.id)}.json`),
     {
       method: "PUT",
@@ -354,7 +402,6 @@ export async function pushCloudPlanRequest(req) {
         ...req,
         createdAt: req.createdAt || Date.now(),
       }),
-      cache: "no-store",
     }
   );
   if (!res.ok) throw new Error("Cloud plan request save fail hua.");
@@ -393,13 +440,12 @@ export function subscribeCloudPlanRequests(onData) {
 
 export async function updateCloudPlanStatus(cloudDocId, status) {
   if (!cloudDocId) return null;
-  const res = await fetch(
+  const res = await safeFetch(
     cloudUrl(`plan_requests/${encodeURIComponent(cloudDocId)}.json`),
     {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
-      cache: "no-store",
     }
   );
   return res.ok ? res.json() : null;
