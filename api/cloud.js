@@ -1,3 +1,9 @@
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};
+
 const FALLBACK_DB_URL =
   "https://firebasedatabase.app";
 
@@ -5,6 +11,15 @@ const DB_URL = String(process.env.VITE_FIREBASE_DB_URL || FALLBACK_DB_URL)
   .trim()
   .replace(/^["']|["']$/g, "")
   .replace(/\/+$/, "");
+
+function readRawBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
 
 export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -31,11 +46,9 @@ export default async function handler(req, res) {
   try {
     const fetchOpts = { method };
     if (method === "PUT" || method === "PATCH") {
-      fetchOpts.headers = { "Content-Type": "application/json" };
-      fetchOpts.body =
-        typeof req.body === "string"
-          ? req.body
-          : JSON.stringify(req.body ?? null);
+      const rawBuf = await readRawBody(req);
+      fetchOpts.headers = { "Content-Type": "application/json; charset=utf-8" };
+      fetchOpts.body = rawBuf;
     }
 
     const upstream = await fetch(targetUrl, fetchOpts);
