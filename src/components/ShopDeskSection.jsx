@@ -210,14 +210,18 @@ export default function ShopDeskSection({
     user.phone || ""
   )}&bw=${encodeURIComponent(safeBw)}&color=${encodeURIComponent(safeColor)}`;
 
-  const myOrders = orders.filter(
-    (o) =>
-      o.ownerPhone === user.phone ||
+  const myPhoneKey = String(user.phone || "").replace(/\D/g, "").slice(-10);
+  const myOrders = orders.filter((o) => {
+    const orderOwnerKey = String(o.ownerPhone || "")
+      .replace(/\D/g, "")
+      .slice(-10);
+    return (
+      (myPhoneKey && orderOwnerKey === myPhoneKey) ||
       o.ownerPhone === "default" ||
-      (!o.ownerPhone &&
-        o.shopName &&
-        o.shopName.toLowerCase() === activeShop.toLowerCase())
-  );
+      !o.ownerPhone ||
+      (o.shopName && o.shopName.toLowerCase() === activeShop.toLowerCase())
+    );
+  });
 
   const visibleOrders = myOrders.filter((o) => {
     const q = queueSearch.trim().toLowerCase();
@@ -252,8 +256,7 @@ export default function ShopDeskSection({
     }
   });
 
-  const ownerDigits = String(user.phone || "").replace(/\D/g, "").slice(-10);
-  const ownerWaTarget = ownerDigits.length === 10 ? `91${ownerDigits}` : "";
+  const ownerWaTarget = myPhoneKey.length === 10 ? `91${myPhoneKey}` : "";
   const ownerHisabWaUrl = buildWhatsAppLink(
     ownerWaTarget,
     `*${activeShop} - Daily Hisab (${new Date().toLocaleDateString("en-IN")})*\nCash: ₹${cashTotal.toFixed(
@@ -280,7 +283,9 @@ export default function ShopDeskSection({
     ids.forEach((id) => deleteOrderFile(id));
     setOrders((prev) => prev.filter((o) => !idSet.has(o.id)));
     await purgeAllCloudOrdersForShop(user.phone, ids);
-    setMsg("Saare purane orders permanently delete ho gaye — ab wapas nahi aayenge.");
+    setMsg(
+      "Saare purane orders permanently delete ho gaye — ab wapas nahi aayenge."
+    );
   };
 
   const resolveOriginalBlobOrUrl = async (order) => {
@@ -435,7 +440,9 @@ export default function ShopDeskSection({
 
     const { url, isPdfFile, revocable } = await resolveOriginalBlobOrUrl(order);
     if (!url) {
-      setMsg("File abhi upload ho rahi hai — 2 second baad dobara Print dabayein.");
+      setMsg(
+        "File abhi upload ho rahi hai — 2 second baad dobara Print dabayein."
+      );
       return;
     }
 

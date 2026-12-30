@@ -1,5 +1,5 @@
 ﻿const DELETED_ORDERS_KEY = "afd_v5_deleted_orders";
-const MAX_INLINE_FILE_BYTES = 4 * 1024 * 1024;
+const MAX_INLINE_FILE_BYTES = 5 * 1024 * 1024;
 const CHUNK_SIZE = 180 * 1024;
 
 let cloudDeletedCache = new Set();
@@ -9,7 +9,7 @@ function cloudUrl(dbPath) {
   return `/api/cloud?path=${encodeURIComponent(clean)}`;
 }
 
-async function safeFetch(url, options = {}, retries = 2) {
+async function safeFetch(url, options = {}, retries = 3) {
   let lastErr = null;
   for (let i = 0; i < retries; i += 1) {
     try {
@@ -17,11 +17,11 @@ async function safeFetch(url, options = {}, retries = 2) {
     } catch (err) {
       lastErr = err;
       if (i < retries - 1) {
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 250 * (i + 1)));
       }
     }
   }
-  throw lastErr || new Error("Network connection drop hua. Dobara try karein.");
+  throw lastErr || new Error("Network drop hua. Dobara try karein.");
 }
 
 export function cleanShopKey(phone) {
@@ -160,7 +160,7 @@ export async function pushCloudPrintOrder(order, rawFile) {
     createdAt: Number(order.createdAt) || Date.now(),
   };
 
-  // Step 1: Sirf ~300 bytes metadata pehle bhejein taaki Live Print Queue me turant dikhe
+  // 1. Metadata sabse pehle likhein taaki dukan ke PC par 0.5 sec me order dikh jaye
   const metaRes = await safeFetch(
     cloudUrl(`print_orders/${shopKey}/${safeId}.json`),
     {
@@ -173,7 +173,7 @@ export async function pushCloudPrintOrder(order, rawFile) {
     throw new Error(`Order upload error (${metaRes.status})`);
   }
 
-  // Step 2: File chunks parallel upload karein (button ko slow na kare)
+  // 2. File chunks parallel upload karein
   const embeddedUrl =
     order.fileUrl && String(order.fileUrl).startsWith("data:")
       ? order.fileUrl
