@@ -9,7 +9,7 @@ function cloudUrl(dbPath) {
   return `/api/cloud?path=${encodeURIComponent(clean)}`;
 }
 
-async function safeFetch(url, options = {}, retries = 3) {
+async function safeFetch(url, options = {}, retries = 2) {
   let lastErr = null;
   for (let i = 0; i < retries; i += 1) {
     try {
@@ -17,7 +17,7 @@ async function safeFetch(url, options = {}, retries = 3) {
     } catch (err) {
       lastErr = err;
       if (i < retries - 1) {
-        await new Promise((r) => setTimeout(r, 350 * (i + 1)));
+        await new Promise((r) => setTimeout(r, 250));
       }
     }
   }
@@ -137,43 +137,7 @@ export async function pushCloudPrintOrder(order, rawFile) {
     throw new Error("Order ID missing hai.");
   }
   const shopKey = cleanShopKey(order.ownerPhone);
-  const embeddedUrl =
-    order.fileUrl && String(order.fileUrl).startsWith("data:")
-      ? order.fileUrl
-      : await fileToUploadDataUrl(rawFile);
-
   const safeId = encodeURIComponent(String(order.id));
-
-  if (embeddedUrl) {
-    const parts = [];
-    for (let pos = 0; pos < embeddedUrl.length; pos += CHUNK_SIZE) {
-      parts.push(embeddedUrl.slice(pos, pos + CHUNK_SIZE));
-    }
-    for (let idx = 0; idx < parts.length; idx += 1) {
-      const chunkRes = await safeFetch(
-        cloudUrl(`print_files/${safeId}/chunks/${idx}.json`),
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ d: parts[idx] }),
-        }
-      );
-      if (!chunkRes.ok) {
-        throw new Error(`File upload error (${chunkRes.status})`);
-      }
-    }
-    const countRes = await safeFetch(
-      cloudUrl(`print_files/${safeId}/count.json`),
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parts.length),
-      }
-    );
-    if (!countRes.ok) {
-      throw new Error(`File upload error (${countRes.status})`);
-    }
-  }
 
   const metaPayload = {
     id: String(order.id),
@@ -196,6 +160,7 @@ export async function pushCloudPrintOrder(order, rawFile) {
     createdAt: Number(order.createdAt) || Date.now(),
   };
 
+  // Step 1: Sirf ~300 bytes metadata pehle bhejein taaki Live Print Queue me turant dikhe
   const metaRes = await safeFetch(
     cloudUrl(`print_orders/${shopKey}/${safeId}.json`),
     {
@@ -206,6 +171,33 @@ export async function pushCloudPrintOrder(order, rawFile) {
   );
   if (!metaRes.ok) {
     throw new Error(`Order upload error (${metaRes.status})`);
+  }
+
+  // Step 2: File chunks parallel upload karein (button ko slow na kare)
+  const embeddedUrl =
+    order.fileUrl && String(order.fileUrl).startsWith("data:")
+      ? order.fileUrl
+      : await fileToUploadDataUrl(rawFile);
+
+  if (embeddedUrl) {
+    const parts = [];
+    for (let pos = 0; pos < embeddedUrl.length; pos += CHUNK_SIZE) {
+      parts.push(embeddedUrl.slice(pos, pos + CHUNK_SIZE));
+    }
+    await Promise.all(
+      parts.map((part, idx) =>
+        safeFetch(cloudUrl(`print_files/${safeId}/chunks/${idx}.json`), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ d: part }),
+        })
+      )
+    );
+    await safeFetch(cloudUrl(`print_files/${safeId}/count.json`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(parts.length),
+    });
   }
 
   return metaPayload;
@@ -384,7 +376,7 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
   };
 
   fetchAll();
-  const timer = setInterval(fetchAll, 1500);
+  const timer = setInterval(fetchAll, 1000);
   return () => {
     active = false;
     clearInterval(timer);
