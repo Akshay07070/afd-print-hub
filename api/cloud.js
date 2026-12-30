@@ -7,10 +7,13 @@ export const config = {
 const FALLBACK_DB_URL =
   "https://firebasedatabase.app";
 
-const DB_URL = String(process.env.VITE_FIREBASE_DB_URL || FALLBACK_DB_URL)
+const envDb = String(process.env.VITE_FIREBASE_DB_URL || "")
   .trim()
   .replace(/^["']|["']$/g, "")
   .replace(/\/+$/, "");
+
+const DB_URL =
+  envDb && envDb.includes("afdprinthub") ? envDb : FALLBACK_DB_URL;
 
 function readRawBody(req) {
   return new Promise((resolve, reject) => {

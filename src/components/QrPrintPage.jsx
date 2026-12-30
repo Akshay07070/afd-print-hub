@@ -91,56 +91,55 @@ export default function QrPrintPage({
     try {
       const batchStamp = Date.now();
       const baseTokenNum = Number(String(batchStamp).slice(-3));
-      const createdTokens = [];
 
-      for (let i = 0; i < selectedFiles.length; i += 1) {
-        const rawFile = selectedFiles[i];
-        const orderId = `QR-${batchStamp}-${i + 1}`;
-        const tokenNo = `Q-${String((baseTokenNum + i) % 1000).padStart(
-          3,
-          "0"
-        )}`;
-        const isPdf =
-          rawFile.type === "application/pdf" ||
-          rawFile.name.toLowerCase().endsWith(".pdf");
+      const createdTokens = await Promise.all(
+        selectedFiles.map(async (rawFile, i) => {
+          const orderId = `QR-${batchStamp}-${i + 1}`;
+          const tokenNo = `Q-${String((baseTokenNum + i) % 1000).padStart(
+            3,
+            "0"
+          )}`;
+          const isPdf =
+            rawFile.type === "application/pdf" ||
+            rawFile.name.toLowerCase().endsWith(".pdf");
 
-        const paymentLabel =
-          payMethod === "upi"
-            ? `UPI ₹${perFileAmount} (UTR: ${cleanUtr})`
-            : `Cash at Counter ₹${perFileAmount}`;
+          const paymentLabel =
+            payMethod === "upi"
+              ? `UPI ₹${perFileAmount} (UTR: ${cleanUtr})`
+              : `Cash at Counter ₹${perFileAmount}`;
 
-        const orderObj = {
-          id: orderId,
-          tokenNo,
-          ownerPhone: ownerPhone || "default",
-          shopName,
-          fileName: rawFile.name,
-          isPdf,
-          toolTitle: `${colorMode === "color" ? "Color" : "B&W"} • ${
-            sideMode === "double" ? "Double Side" : "Single Side"
-          }`,
-          customerName: "Walk-in",
-          customerPhone: "Counter",
-          orderType: "QR Print",
-          pages: safePages,
-          copies: safeCopies,
-          totalAmount: perFileAmount,
-          paymentLabel,
-          paymentVerified: false,
-          status: "Pending",
-          time: new Date().toLocaleTimeString("en-IN"),
-          createdAt: batchStamp + i,
-        };
+          const orderObj = {
+            id: orderId,
+            tokenNo,
+            ownerPhone: ownerPhone || "default",
+            shopName,
+            fileName: rawFile.name,
+            isPdf,
+            toolTitle: `${colorMode === "color" ? "Color" : "B&W"} • ${
+              sideMode === "double" ? "Double Side" : "Single Side"
+            }`,
+            customerName: "Walk-in",
+            customerPhone: "Counter",
+            orderType: "QR Print",
+            pages: safePages,
+            copies: safeCopies,
+            totalAmount: perFileAmount,
+            paymentLabel,
+            paymentVerified: false,
+            status: "Pending",
+            time: new Date().toLocaleTimeString("en-IN"),
+            createdAt: batchStamp + i,
+          };
 
-        saveOrderFile(orderId, rawFile).catch(() => {});
+          saveOrderFile(orderId, rawFile).catch(() => {});
+          await pushCloudPrintOrder(orderObj, rawFile);
 
-        await pushCloudPrintOrder(orderObj, rawFile);
-
-        if (typeof onAddQrOrder === "function") {
-          onAddQrOrder(orderObj, rawFile);
-        }
-        createdTokens.push({ tokenNo, fileName: rawFile.name });
-      }
+          if (typeof onAddQrOrder === "function") {
+            onAddQrOrder(orderObj, rawFile);
+          }
+          return { tokenNo, fileName: rawFile.name };
+        })
+      );
 
       setSentBatch({
         tokens: createdTokens,
