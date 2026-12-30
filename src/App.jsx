@@ -12,7 +12,6 @@ import { saveOrderFile } from "./utils/orderFilesDb";
 import {
   deduplicateOrders,
   isCloudEnabled,
-  pushCloudPrintOrder,
   subscribeCloudPlanRequests,
   subscribeCloudPrintOrders,
   updateCloudPlanStatus,
@@ -274,7 +273,10 @@ export default function App() {
     let unsubCloudPlans = () => {};
     if (isCloudEnabled() && !isQrPrint && !isDisplay) {
       unsubCloudOrders = subscribeCloudPrintOrders((cloudRows) => {
-        setOrders((prev) => deduplicateOrders([...cloudRows, ...prev]));
+        setOrders((prev) => {
+          const localOnly = prev.filter((item) => item.orderType !== "QR Print");
+          return deduplicateOrders([...cloudRows, ...localOnly]);
+        });
         if (cloudRows.length && (isAdmin || tab === "shop")) playBeep();
       }, user.phone);
       if (isAdmin) {
@@ -819,7 +821,7 @@ export default function App() {
         settings={qrSettings}
         activeUpiId={effectiveUpi}
         buildUpiUrl={buildQrPrintUpiUrl}
-        onAddQrOrder={(order, rawFile) => {
+        onAddQrOrder={(order) => {
           const fullOrder = {
             ...order,
             shopName: effectiveShop,
@@ -827,9 +829,6 @@ export default function App() {
             createdAt: order.createdAt || Date.now(),
           };
           setOrders((prev) => deduplicateOrders([fullOrder, ...prev]));
-          if (isCloudEnabled()) {
-            pushCloudPrintOrder(fullOrder, rawFile).catch(() => {});
-          }
         }}
       />
     );
