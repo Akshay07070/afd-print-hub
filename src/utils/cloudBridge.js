@@ -13,7 +13,11 @@ async function safeFetch(url, options = {}, retries = 3) {
   let lastErr = null;
   for (let i = 0; i < retries; i += 1) {
     try {
-      return await fetch(url, { ...options, cache: "no-store" });
+      return await fetch(url, {
+        ...options,
+        cache: "no-store",
+        signal: AbortSignal.timeout(30000), // hamesha ke liye atke nahi
+      });
     } catch (err) {
       lastErr = err;
       if (i < retries - 1) {
@@ -167,20 +171,7 @@ export async function pushCloudPrintOrder(order, rawFile) {
     createdAt: Number(order.createdAt) || Date.now(),
   };
 
-  // 1. Metadata sabse pehle likhein taaki dukan ke PC par 0.5 sec me order dikh jaye
-  const metaRes = await safeFetch(
-    cloudUrl(`print_orders/${shopKey}/${safeId}.json`),
-    {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(metaPayload),
-    }
-  );
-  if (!metaRes.ok) {
-    throw new Error(`Order upload error (${metaRes.status})`);
-  }
-
-  // 2. File chunks parallel upload karein
+  // 1. Pehle file upload karein
   const embeddedUrl =
     order.fileUrl && String(order.fileUrl).startsWith("data:")
       ? order.fileUrl
@@ -191,24 +182,44 @@ export async function pushCloudPrintOrder(order, rawFile) {
     for (let pos = 0; pos < embeddedUrl.length; pos += CHUNK_SIZE) {
       parts.push(embeddedUrl.slice(pos, pos + CHUNK_SIZE));
     }
-    const results = await Promise.all(
-      parts.map((part, idx) =>
-        safeFetch(cloudUrl(`print_files/${safeId}/chunks/${idx}.json`), {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ d: part }),
-        })
-      )
-    );
+    // Ek hi request me poori file (3.5 MB tak); badi file tukdon me
+    const put = (path, data) =>
+      safeFetch(cloudUrl(path), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+    const chunk = (d) => ({ d });
+    let results;
+    if (embeddedUrl.length <= 3.5 * 1024 * 1024) {
+      results = [
+        await put(`print_files/${safeId}.json`, {
+          chunks: parts.map(chunk),
+          count: parts.length,
+        }),
+      ];
+    } else {
+      results = await Promise.all(
+        parts.map((part, i) => put(`print_files/${safeId}/chunks/${i}.json`, chunk(part)))
+      );
+      results.push(await put(`print_files/${safeId}/count.json`, parts.length));
+    }
     if (results.some((r) => !r.ok)) {
       throw new Error("File upload fail hui. Dobara try karein.");
     }
-    const countRes = await safeFetch(cloudUrl(`print_files/${safeId}/count.json`), {
+  }
+
+  // 2. File pahunchne ke baad hi order likhein, taaki print turant ho sake
+  const metaRes = await safeFetch(
+    cloudUrl(`print_orders/${shopKey}/${safeId}.json`),
+    {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(parts.length),
-    });
-    if (!countRes.ok) throw new Error("File upload fail hui. Dobara try karein.");
+      body: JSON.stringify(metaPayload),
+    }
+  );
+  if (!metaRes.ok) {
+    throw new Error(`Order upload error (${metaRes.status})`);
   }
 
   return metaPayload;
