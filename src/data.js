@@ -8,9 +8,9 @@ export const CONFIG = {
   },
   defaultUser: {
     name: "Customer",
-    phone: "8007682488",
-    wallet: 100,
-    trialsLeft: 2,
+    phone: "",
+    wallet: 0,
+    trialsLeft: 0,
     activePlan: null,
   },
   sponsored: {
@@ -30,7 +30,7 @@ export const INITIAL_SETTINGS = {
   sponsorEnabled: true,
   sponsorTitle: CONFIG.sponsored.title,
   sponsorSubtitle: CONFIG.sponsored.subtitle,
-  sponsorLink: "https://Message App.com",
+  sponsorLink: "https://wa.me/918007682488",
   sponsorImageUrl: "",
   adsenseEnabled: false,
   adsenseClient: "ca-pub-XXXXXXXXXXXXXXXX",
@@ -38,26 +38,7 @@ export const INITIAL_SETTINGS = {
   adsenseSlotBottom: "0987654321",
 };
 
-export const INITIAL_USERS = [
-  {
-    id: "u1",
-    name: "Rahul Patil",
-    phone: "9876543210",
-    wallet: 40,
-    trialsUsed: 2,
-    trialsMax: 2,
-    expiry: "None",
-  },
-  {
-    id: "u2",
-    name: "Admin",
-    phone: "8007682488",
-    wallet: 100,
-    trialsUsed: 0,
-    trialsMax: 2,
-    expiry: "None",
-  },
-];
+export const INITIAL_USERS = [];
 
 export const VALID_LICENSE_KEYS = ["CAFE-30DAYS", "MONTHLY499"];
 
@@ -105,7 +86,7 @@ export const INITIAL_PLANS = [
     validity: "90 Days",
     discountPercent: 35,
     badge: "Best Value",
-    perks: ["35% off on Passport Photo, PDF & ID tools", "15 extra free tool trials", "Priority Message App & QR print queue"],
+    perks: ["35% off on Passport Photo, PDF & ID tools", "15 extra free tool trials", "Priority WhatsApp & QR print queue"],
   },
   {
     id: "office",

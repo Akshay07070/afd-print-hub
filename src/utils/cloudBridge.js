@@ -83,7 +83,7 @@ export function deduplicateOrders(list) {
 
 function fileToUploadDataUrl(file) {
   return new Promise((resolve) => {
-    if (!file || file.size > MAX_INLINE_FILE_BYTES) {
+    if (!file) {
       resolve("");
       return;
     }
@@ -139,6 +139,13 @@ export async function pushCloudPrintOrder(order, rawFile) {
   const shopKey = cleanShopKey(order.ownerPhone);
   const safeId = encodeURIComponent(String(order.id));
 
+  if (rawFile) {
+    const img = /^image\/(?!svg)/i.test(rawFile.type || "");
+    if (rawFile.size > (img ? 25 : 5) * 1024 * 1024) {
+      throw new Error(`"${rawFile.name}" bahut badi hai (PDF max 5 MB, photo max 25 MB).`);
+    }
+  }
+
   const metaPayload = {
     id: String(order.id),
     tokenNo: String(order.tokenNo || ""),
@@ -184,7 +191,7 @@ export async function pushCloudPrintOrder(order, rawFile) {
     for (let pos = 0; pos < embeddedUrl.length; pos += CHUNK_SIZE) {
       parts.push(embeddedUrl.slice(pos, pos + CHUNK_SIZE));
     }
-    await Promise.all(
+    const results = await Promise.all(
       parts.map((part, idx) =>
         safeFetch(cloudUrl(`print_files/${safeId}/chunks/${idx}.json`), {
           method: "PUT",
@@ -193,11 +200,15 @@ export async function pushCloudPrintOrder(order, rawFile) {
         })
       )
     );
-    await safeFetch(cloudUrl(`print_files/${safeId}/count.json`), {
+    if (results.some((r) => !r.ok)) {
+      throw new Error("File upload fail hui. Dobara try karein.");
+    }
+    const countRes = await safeFetch(cloudUrl(`print_files/${safeId}/count.json`), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(parts.length),
     });
+    if (!countRes.ok) throw new Error("File upload fail hui. Dobara try karein.");
   }
 
   return metaPayload;
@@ -368,7 +379,11 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
         })
       );
       if (active) {
-        onData(deduplicateOrders(collected));
+        onData(
+          deduplicateOrders(
+            collected.map((o) => ({ ...o, ...pendingPatches.get(String(o.id)) }))
+          )
+        );
       }
     } catch {
       // retry next cycle
@@ -381,6 +396,32 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
     active = false;
     clearInterval(timer);
   };
+}
+
+// Status / Paid badlav cloud me save karein, warna agla poll purana data le aata hai
+const pendingPatches = new Map();
+
+export async function updateCloudOrder(order, patch) {
+  const id = String(order.id);
+  const merged = { ...pendingPatches.get(id), ...patch };
+  pendingPatches.set(id, merged);
+  try {
+    const res = await safeFetch(
+      cloudUrl(`print_orders/${cleanShopKey(order.ownerPhone)}/${encodeURIComponent(id)}.json`),
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(merged),
+      }
+    );
+    if (res.ok) {
+      setTimeout(() => {
+        if (pendingPatches.get(id) === merged) pendingPatches.delete(id);
+      }, 5000);
+    }
+  } catch {
+    // patch pending rahega
+  }
 }
 
 export async function pushCloudPlanRequest(req) {

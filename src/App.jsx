@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CONFIG,
   INITIAL_PLANS,
@@ -14,6 +14,7 @@ import {
   isCloudEnabled,
   subscribeCloudPlanRequests,
   subscribeCloudPrintOrders,
+  updateCloudOrder,
   updateCloudPlanStatus,
 } from "./utils/cloudBridge";
 import AdminPanel from "./components/AdminPanel";
@@ -112,7 +113,7 @@ export default function App() {
     ...readStore("afd_v5_user", {}),
   }));
   const [isCustomerLoggedIn, setIsCustomerLoggedIn] = useState(() =>
-    readStore("afd_v5_customer_auth", true)
+    readStore("afd_v5_customer_auth", false)
   );
   const [loginName, setLoginName] = useState("");
   const [loginPhone, setLoginPhone] = useState("");
@@ -127,6 +128,23 @@ export default function App() {
   const [orders, setOrders] = useState(() =>
     deduplicateOrders(readStore("afd_v5_orders", []))
   );
+  const seenOrderIds = useRef(null);
+  const setOrdersSynced = useCallback((update) => {
+    setOrders((prev) => {
+      const next = typeof update === "function" ? update(prev) : update;
+      const before = new Map(prev.map((o) => [o.id, o]));
+      next.forEach((o) => {
+        const old = before.get(o.id);
+        if (!old || o.orderType !== "QR Print") return;
+        const patch = {};
+        ["status", "paymentVerified", "completedAt"].forEach((k) => {
+          if (o[k] !== old[k]) patch[k] = o[k] ?? null;
+        });
+        if (Object.keys(patch).length) updateCloudOrder(o, patch);
+      });
+      return next;
+    });
+  }, []);
   const [walletLogs, setWalletLogs] = useState(() =>
     readStore("afd_v5_logs", [])
   );
@@ -277,7 +295,10 @@ export default function App() {
           const localOnly = prev.filter((item) => item.orderType !== "QR Print");
           return deduplicateOrders([...cloudRows, ...localOnly]);
         });
-        if (cloudRows.length && (isAdmin || tab === "shop")) playBeep();
+        const seen = seenOrderIds.current;
+        const hasNew = seen && cloudRows.some((o) => !seen.has(o.id));
+        seenOrderIds.current = new Set([...(seen || []), ...cloudRows.map((o) => o.id)]);
+        if (hasNew && (isAdmin || tab === "shop")) playBeep();
       }, user.phone);
       if (isAdmin) {
         unsubCloudPlans = subscribeCloudPlanRequests((cloudReqs) => {
@@ -846,7 +867,7 @@ export default function App() {
         plans={plans}
         setPlans={setPlans}
         orders={orders}
-        setOrders={setOrders}
+        setOrders={setOrdersSynced}
         managedUsers={managedUsers}
         setManagedUsers={setManagedUsers}
         user={user}
@@ -1160,7 +1181,7 @@ export default function App() {
             defaultShopName={settings.shopName}
             defaultUpiId={activeUpiId}
             orders={orders}
-            setOrders={setOrders}
+            setOrders={setOrdersSynced}
             onSaveShopProfile={handleSaveShopProfile}
             onOpenPremium={() => goToTab("premium")}
           />

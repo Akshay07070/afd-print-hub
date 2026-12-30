@@ -4,16 +4,12 @@ export const config = {
   },
 };
 
-const FALLBACK_DB_URL =
-  "https://firebasedatabase.app";
-
-const envDb = String(process.env.VITE_FIREBASE_DB_URL || "")
+const DB_URL = String(process.env.VITE_FIREBASE_DB_URL || "")
   .trim()
   .replace(/^["']|["']$/g, "")
   .replace(/\/+$/, "");
 
-const DB_URL =
-  envDb && envDb.includes("afdprinthub") ? envDb : FALLBACK_DB_URL;
+const ALLOWED_PATH = /^(print_orders|print_files|plan_requests)(\/[^?#]*)?\.json$/;
 
 function readRawBody(req) {
   return new Promise((resolve, reject) => {
@@ -37,8 +33,12 @@ export default async function handler(req, res) {
   const rawPath = String(req.query.path || "")
     .trim()
     .replace(/^\/+/, "");
-  if (!rawPath || !rawPath.endsWith(".json") || rawPath.includes("..")) {
+  if (!ALLOWED_PATH.test(rawPath) || rawPath.includes("..")) {
     return res.status(400).json({ error: "Invalid cloud path" });
+  }
+
+  if (!DB_URL) {
+    return res.status(500).json({ error: "VITE_FIREBASE_DB_URL set nahi hai" });
   }
 
   const targetUrl = `${DB_URL}/${rawPath}`;
