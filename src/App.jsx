@@ -28,6 +28,7 @@ import WalletSection from "./components/WalletSection";
 import PremiumSection from "./components/PremiumSection";
 import ToolWorkbenchModal from "./components/ToolWorkbenchModal";
 import "./App.css";
+import "./theme.css";
 
 const NAV_ITEMS = [
   { id: "tools", label: "🛠️ All Tools" },

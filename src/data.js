@@ -63,7 +63,7 @@ export const INITIAL_TOOLS = [
   { id: "pdfToJpg", icon: "🖼️", title: "PDF to JPG", desc: "Convert PDF pages into JPG images", price: 20, category: "pdf", trial: true, enabled: true },
   { id: "jpgToPdf", icon: "📑", title: "JPG to PDF", desc: "Multiple images merge into single PDF", price: 20, category: "pdf", trial: true, enabled: true },
   { id: "mergePdf", icon: "🔗", title: "Merge PDF", desc: "Combine multiple PDFs into one file", price: 20, category: "pdf", trial: true, enabled: true },
-  { id: "splitPdf", icon: "📄", title: "Split PDF", desc: "Extract first page from PDF", price: 20, category: "pdf", trial: true, enabled: true },
+  { id: "splitPdf", icon: "📄", title: "Split PDF", desc: "Apni pasand ke pages nikalein", price: 20, category: "pdf", trial: true, enabled: true },
   { id: "compressPdf", icon: "📉", title: "Compress PDF", desc: "Optimize and compress PDF file", price: 20, category: "pdf", trial: true, enabled: true },
   { id: "idCardPrint", icon: "🆔", title: "ID Card Print", desc: "Front + Back auto/free crop on A4 sheet", price: 20, category: "idcard", trial: true, enabled: true },
   { id: "panEditor", icon: "💳", title: "Form ID Size Editor", desc: "Photo, sign, doc & PDF editor", price: 20, category: "exam", trial: true, enabled: true },

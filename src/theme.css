@@ -1,0 +1,65 @@
+/* Naya design: print-shop theme (ink, paper aur CMYK rang) */
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;700;800&display=swap");
+
+:root {
+  --bg: #f3f6fb;
+  --ink: #14213d;
+  --muted: #44516b;
+  --border: #d5deec;
+  --brand-deep: #14213d;
+  --brand-mid: #1b2f5c;
+  --brand: #1746a2;
+  --brand-tint: #eaf1ff;
+  --brand-ring: rgba(23, 70, 162, 0.2);
+  --cmyk: linear-gradient(90deg, #00a6d6 0 25%, #e0287d 0 50%, #ffc300 0 75%, #111a2e 0);
+}
+
+html, body, #root {
+  font-family: "Figtree", system-ui, sans-serif;
+  background: var(--bg);
+}
+
+h1, h2, h3, h4, .brand-title {
+  font-family: "Bricolage Grotesque", "Figtree", sans-serif;
+  letter-spacing: -0.015em;
+}
+
+/* Header: registration-mark wali CMYK patti */
+.topbar {
+  background: var(--ink);
+  padding-bottom: 18px;
+  box-shadow: none;
+  border: 0;
+}
+.topbar::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 6px;
+  background: var(--cmyk);
+}
+.brand-title { font-size: 1.5rem; }
+.brand-sub { border-radius: 4px; }
+
+.desktop-pill-nav {
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.desktop-pill-nav button { border-radius: 7px; }
+.desktop-pill-nav button.active {
+  background: var(--ink);
+  box-shadow: inset 0 -4px 0 #ffc300;
+}
+.mobile-drawer button.active { background: var(--ink); color: #fff; }
+
+.btn-amber, .btn-purple, .btn-red, .auth-submit-btn { border-radius: 8px; }
+.btn-amber { background: #ffc300; }
+.btn-purple { background: var(--brand); }
+
+input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea { border-radius: 8px; }
+:focus-visible { outline: 3px solid #00a6d6; outline-offset: 2px; }
+
+.auth-card { border-top: 6px solid var(--ink); border-radius: 14px; }
+.qrp-dropzone { border: 2px dashed var(--brand); background: var(--brand-tint); }
+.toast-bar { border-radius: 8px; }

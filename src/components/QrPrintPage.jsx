@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { PDFDocument } from "pdf-lib";
 import { QRCodeSVG } from "qrcode.react";
 import { saveOrderFile } from "../utils/orderFilesDb";
 import { pushCloudPrintOrder } from "../utils/cloudBridge";
@@ -56,6 +57,30 @@ export default function QrPrintPage({
       return [...prev, ...fresh];
     });
   };
+
+  // PDF ke pages khud gino (photo = 1 page)
+  useEffect(() => {
+    if (!selectedFiles.length) return;
+    let cancelled = false;
+    (async () => {
+      let total = 0;
+      for (const item of selectedFiles) {
+        const file = item.file || item;
+        try {
+          total +=
+            file.type === "application/pdf"
+              ? (await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true })).getPageCount()
+              : 1;
+        } catch {
+          total += 1;
+        }
+      }
+      if (!cancelled) setPages(total);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedFiles]);
 
   const handleRemoveFile = (key) => {
     setSelectedFiles((prev) => prev.filter((f) => makeFileKey(f) !== key));
