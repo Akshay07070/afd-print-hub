@@ -346,87 +346,52 @@ export async function purgeAllCloudOrdersForShop(ownerPhone, orderIds = []) {
 
 export function subscribeCloudPrintOrders(onData, ownerPhone) {
   if (typeof onData !== "function") return () => {};
-  sharedActiveShop = cleanShopKey(ownerPhone);
-  sharedSubscribers.add(onData);
+  const shopKey = cleanShopKey(ownerPhone);
+  const keys = shopKey === "default" ? ["default"] : [shopKey, "default"];
+  let active = true;
+  let loading = false;
 
-  const runPoll = async () => {
-    if (!sharedSubscribers.size) return;
-    if (typeof document !== "undefined" && document.hidden) {
-      sharedTimer = setTimeout(runPoll, 8000);
-      return;
-    }
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      sharedTimer = setTimeout(runPoll, 6000);
-      return;
-    }
-
-    const keys =
-      sharedActiveShop === "default"
-        ? ["default"]
-        : [sharedActiveShop, "default"];
-
+  const fetchAll = async () => {
+    if (loading) return;
+    loading = true;
     try {
       const collected = [];
-      let hadFailure = false;
-
       await Promise.all(
         keys.map(async (k) => {
           const res = await fetch(cloudUrl(`print_orders/${k}.json`), {
             cache: "no-store",
           });
-          if (!res.ok) {
-            hadFailure = true;
-            return;
-          }
+          if (!res.ok) throw new Error("Orders load nahi hue");
           const json = await res.json();
-          if (json && typeof json === "object") {
-            if (json._deleted && typeof json._deleted === "object") {
-              Object.keys(json._deleted).forEach((delId) =>
-                markOrderDeleted(delId)
-              );
-            }
-            Object.entries(json).forEach(([cloudDocId, v]) => {
-              if (
-                cloudDocId.startsWith("_") ||
-                !v ||
-                typeof v !== "object" ||
-                !v.id
-              ) {
-                return;
-              }
-              collected.push({ ...v, cloudDocId });
-            });
-          }
+          if (!json || typeof json !== "object") return;
+          Object.keys(json._deleted || {}).forEach((id) => markOrderDeleted(id));
+          Object.entries(json).forEach(([cloudDocId, v]) => {
+            if (cloudDocId.startsWith("_") || !v?.id) return;
+            collected.push({ ...v, cloudDocId });
+          });
         })
       );
-
-      if (hadFailure) {
-        sharedDelay = Math.min(15000, sharedDelay + 3000);
-      } else {
-        sharedDelay = 5000;
-        const cleanRows = deduplicateOrders(collected);
-        sharedSubscribers.forEach((fn) => fn(cleanRows));
+      if (active) {
+        const patches =
+          typeof pendingPatches !== "undefined" ? pendingPatches : new Map();
+        onData(
+          deduplicateOrders(
+            collected.map((o) => ({ ...o, ...patches.get(String(o.id)) }))
+          )
+        );
       }
-    } catch {
-      sharedDelay = Math.min(15000, sharedDelay + 3000);
-    }
-
-    if (sharedSubscribers.size) {
-      sharedTimer = setTimeout(runPoll, sharedDelay);
+    } catch (e) {
+      console.warn(e);
+    } finally {
+      loading = false;
     }
   };
 
-  if (!sharedTimer) {
-    runPoll();
-  }
-
+  fetchAll();
+  const timer = setInterval(fetchAll, 15000); // pehle 1000 tha
   return () => {
-    sharedSubscribers.delete(onData);
-    if (!sharedSubscribers.size && sharedTimer) {
-      clearTimeout(sharedTimer);
-      sharedTimer = null;
-      sharedDelay = 5000;
-    }
+    active = false;
+    clearInterval(timer);
   };
 }
 
