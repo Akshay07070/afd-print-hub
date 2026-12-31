@@ -961,3 +961,80 @@ input[type="file"] {
     border-radius: 14px;
   }
 }
+/* ===== UNIQUE PRINT-DESK SIGNATURE THEME ===== */
+body {
+  background-color: #f4f3ee;
+  background-image: radial-gradient(rgba(15, 118, 110, 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.topbar {
+  border-bottom: 4px solid transparent;
+  border-image: linear-gradient(90deg, #06b6d4 0% 25%, #ec4899 25% 50%, #facc15 50% 75%, #0f172a 75% 100%) 1;
+}
+
+.desktop-pill-nav button {
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.desktop-pill-nav button:hover {
+  transform: translateY(-1px);
+  border-color: #0f766e;
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.12);
+}
+
+.desktop-pill-nav button.active {
+  box-shadow: 0 6px 16px rgba(15, 118, 110, 0.26);
+}
+
+.panel {
+  border-color: #e4e2d8;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.panel:hover {
+  border-color: #99f6e4;
+  box-shadow: 0 12px 26px rgba(3, 37, 46, 0.09);
+}
+
+.sdesk-hero {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(94, 234, 212, 0.28);
+}
+
+.sdesk-btn-primary,
+.auth-submit-btn,
+.qrp-submit-btn {
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sdesk-btn-primary:hover,
+.auth-submit-btn:hover,
+.qrp-submit-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(4, 47, 58, 0.22);
+}
+
+/* Token numbers ko receipt-style monospace badge look */
+.adm-table td:first-child strong {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #f0fdfa;
+  border: 1px dashed #5eead4;
+  color: #042f3a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktop-pill-nav button,
+  .panel,
+  .sdesk-btn-primary,
+  .auth-submit-btn,
+  .qrp-submit-btn {
+    transition: none;
+  }
+}
