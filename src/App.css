@@ -837,3 +837,35 @@ label {
     flex: 1 1 100%;
   }
 }
+/* ===== FIX TOOL CARD TOP COLOR LINE OVERLAP ===== */
+.tools-grid > *,
+.tool-card,
+[class*="tool-card"] {
+  position: relative !important;
+  overflow: hidden !important;
+  isolation: isolate;
+}
+
+.tools-grid > *::before,
+.tools-grid > *::after,
+.tool-card::before,
+.tool-card::after,
+[class*="tool-card"]::before,
+[class*="tool-card"]::after {
+  position: absolute !important;
+  top: 0 !important;
+  bottom: auto !important;
+  left: 0 !important;
+  right: 0 !important;
+  margin: 0 !important;
+  transform: none !important;
+  z-index: 0 !important;
+  pointer-events: none !important;
+}
+
+.tools-grid > * > *,
+.tool-card > *,
+[class*="tool-card"] > * {
+  position: relative;
+  z-index: 1;
+}
