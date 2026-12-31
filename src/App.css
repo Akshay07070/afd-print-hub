@@ -869,3 +869,34 @@ label {
   position: relative;
   z-index: 1;
 }
+/* ===== FIX FULL-WIDTH CMYK LINE CROSSING MIDDLE OF SCREEN ===== */
+html::before,
+html::after,
+body::before,
+body::after,
+#root::before,
+#root::after {
+  top: 0 !important;
+  bottom: auto !important;
+  height: 4px !important;
+  transform: none !important;
+  pointer-events: none !important;
+  z-index: 50 !important;
+}
+
+.cmyk-bar,
+.print-bar,
+.accent-bar,
+.top-stripe,
+[class*="cmyk"],
+[class*="stripe"] {
+  position: fixed !important;
+  top: 0 !important;
+  bottom: auto !important;
+  left: 0 !important;
+  right: 0 !important;
+  height: 4px !important;
+  transform: none !important;
+  pointer-events: none !important;
+  z-index: 50 !important;
+}
