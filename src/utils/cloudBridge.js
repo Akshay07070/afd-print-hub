@@ -474,3 +474,21 @@ export async function updateCloudPlanStatus(cloudDocId, status) {
   );
   return res.ok ? res.json() : null;
 }
+export async function updateCloudOrder(orderId, ownerPhone, patch) {
+  if (!orderId || !patch || typeof patch !== "object") return null;
+  const shopKey = cleanShopKey(ownerPhone);
+  const safeId = encodeURIComponent(String(orderId));
+  try {
+    const res = await safeFetch(
+      cloudUrl(`print_orders/${shopKey}/${safeId}.json`),
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      }
+    );
+    return res.ok ? res.json() : null;
+  } catch {
+    return null;
+  }
+}
