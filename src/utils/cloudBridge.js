@@ -1,16 +1,27 @@
-﻿const DELETED_ORDERS_KEY = "afd_v5_deleted_orders";
+﻿const FALLBACK_DB_URL =
+  "https://firebasedatabase.app";
+
+const envDb = String(import.meta.env.VITE_FIREBASE_DB_URL || "")
+  .trim()
+  .replace(/^["']|["']$/g, "")
+  .replace(/\/+$/, "");
+
+const DB_URL =
+  envDb && envDb.includes("afdprinthub") ? envDb : FALLBACK_DB_URL;
+
+const DELETED_ORDERS_KEY = "afd_v5_deleted_orders";
 const MAX_INLINE_FILE_BYTES = 5 * 1024 * 1024;
 const CHUNK_SIZE = 180 * 1024;
 
 let cloudDeletedCache = new Set();
 let sharedTimer = null;
-let sharedDelay = 3000;
+let sharedDelay = 5000;
 let sharedSubscribers = new Set();
 let sharedActiveShop = "default";
 
 function cloudUrl(dbPath) {
   const clean = String(dbPath || "").replace(/^\/+/, "");
-  return `/api/cloud?path=${encodeURIComponent(clean)}`;
+  return `${DB_URL}/${clean}`;
 }
 
 async function safeFetch(url, options = {}, retries = 3) {
@@ -21,7 +32,7 @@ async function safeFetch(url, options = {}, retries = 3) {
     } catch (err) {
       lastErr = err;
       if (i < retries - 1) {
-        await new Promise((r) => setTimeout(r, 250 * (i + 1)));
+        await new Promise((r) => setTimeout(r, 300 * (i + 1)));
       }
     }
   }
@@ -133,7 +144,7 @@ function fileToUploadDataUrl(file) {
 }
 
 export function isCloudEnabled() {
-  return true;
+  return Boolean(DB_URL && /^https:\/\//i.test(DB_URL));
 }
 
 export async function pushCloudPrintOrder(order, rawFile) {
@@ -168,7 +179,7 @@ export async function pushCloudPrintOrder(order, rawFile) {
     cloudUrl(`print_orders/${shopKey}/${safeId}.json`),
     {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify(metaPayload),
     }
   );
@@ -190,14 +201,14 @@ export async function pushCloudPrintOrder(order, rawFile) {
       parts.map((part, idx) =>
         safeFetch(cloudUrl(`print_files/${safeId}/chunks/${idx}.json`), {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
           body: JSON.stringify({ d: part }),
         })
       )
     );
     await safeFetch(cloudUrl(`print_files/${safeId}/count.json`), {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify(parts.length),
     });
   }
@@ -271,7 +282,7 @@ export async function deleteCloudPrintOrder(orderId, ownerPhone) {
         ),
         {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
           body: JSON.stringify(true),
         },
         2
@@ -305,7 +316,7 @@ export async function purgeAllCloudOrdersForShop(ownerPhone, orderIds = []) {
         cloudUrl(`print_orders/${shopKey}.json`),
         {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
           body: JSON.stringify(resetNode),
         },
         2
@@ -314,7 +325,7 @@ export async function purgeAllCloudOrdersForShop(ownerPhone, orderIds = []) {
         cloudUrl("print_orders/default.json"),
         {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
           body: JSON.stringify(resetNode),
         },
         2
@@ -340,8 +351,12 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
 
   const runPoll = async () => {
     if (!sharedSubscribers.size) return;
+    if (typeof document !== "undefined" && document.hidden) {
+      sharedTimer = setTimeout(runPoll, 8000);
+      return;
+    }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      sharedTimer = setTimeout(runPoll, 5000);
+      sharedTimer = setTimeout(runPoll, 6000);
       return;
     }
 
@@ -386,14 +401,14 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
       );
 
       if (hadFailure) {
-        sharedDelay = Math.min(12000, sharedDelay + 3000);
+        sharedDelay = Math.min(15000, sharedDelay + 3000);
       } else {
-        sharedDelay = 3000;
+        sharedDelay = 5000;
         const cleanRows = deduplicateOrders(collected);
         sharedSubscribers.forEach((fn) => fn(cleanRows));
       }
     } catch {
-      sharedDelay = Math.min(12000, sharedDelay + 3000);
+      sharedDelay = Math.min(15000, sharedDelay + 3000);
     }
 
     if (sharedSubscribers.size) {
@@ -410,7 +425,7 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
     if (!sharedSubscribers.size && sharedTimer) {
       clearTimeout(sharedTimer);
       sharedTimer = null;
-      sharedDelay = 3000;
+      sharedDelay = 5000;
     }
   };
 }
@@ -421,7 +436,7 @@ export async function pushCloudPlanRequest(req) {
     cloudUrl(`plan_requests/${encodeURIComponent(req.id)}.json`),
     {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify({
         ...req,
         createdAt: req.createdAt || Date.now(),
@@ -436,6 +451,7 @@ export function subscribeCloudPlanRequests(onData) {
   if (typeof onData !== "function") return () => {};
   let active = true;
   const poll = async () => {
+    if (typeof document !== "undefined" && document.hidden) return;
     try {
       const res = await fetch(cloudUrl("plan_requests.json"), {
         cache: "no-store",
@@ -455,7 +471,7 @@ export function subscribeCloudPlanRequests(onData) {
     }
   };
   poll();
-  const timer = setInterval(poll, 4000);
+  const timer = setInterval(poll, 6000);
   return () => {
     active = false;
     clearInterval(timer);
@@ -468,12 +484,13 @@ export async function updateCloudPlanStatus(cloudDocId, status) {
     cloudUrl(`plan_requests/${encodeURIComponent(cloudDocId)}.json`),
     {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify({ status }),
     }
   );
   return res.ok ? res.json() : null;
 }
+
 export async function updateCloudOrder(orderId, ownerPhone, patch) {
   if (!orderId || !patch || typeof patch !== "object") return null;
   const shopKey = cleanShopKey(ownerPhone);
@@ -483,7 +500,7 @@ export async function updateCloudOrder(orderId, ownerPhone, patch) {
       cloudUrl(`print_orders/${shopKey}/${safeId}.json`),
       {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
         body: JSON.stringify(patch),
       }
     );
