@@ -63,3 +63,36 @@ input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea {
 .auth-card { border-top: 6px solid var(--ink); border-radius: 14px; }
 .qrp-dropzone { border: 2px dashed var(--brand); background: var(--brand-tint); }
 .toast-bar { border-radius: 8px; }
+/* Amount buttons */
+.quick-amounts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.quick-amounts .cat-chip {
+  min-width: 80px;
+  padding: 10px 18px;
+  border: 2px solid #d5deec;
+  border-radius: 999px;
+  background: #fff;
+  color: #14213d;
+  font-weight: 700;
+  cursor: pointer;
+}
+.quick-amounts .cat-chip.active {
+  background: #14213d;
+  border-color: #14213d;
+  color: #fff;
+}
+
+/* Cards aur input */
+.panel {
+  padding: 26px;
+  box-shadow: 0 8px 24px rgba(20, 33, 61, 0.08);
+}
+.inline-row { justify-content: center; flex-wrap: wrap; }
+.panel .btn-dark { width: 100%; padding: 14px; border-radius: 10px; }
+
+/* Footer header ke rang jaisa */
+footer { background: #14213d !important; border-top: 6px solid #ffc300; }
