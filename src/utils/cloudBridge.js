@@ -3,6 +3,10 @@ const MAX_INLINE_FILE_BYTES = 5 * 1024 * 1024;
 const CHUNK_SIZE = 180 * 1024;
 
 let cloudDeletedCache = new Set();
+let sharedTimer = null;
+let sharedDelay = 3000;
+let sharedSubscribers = new Set();
+let sharedActiveShop = "default";
 
 function cloudUrl(dbPath) {
   const clean = String(dbPath || "").replace(/^\/+/, "");
@@ -13,11 +17,7 @@ async function safeFetch(url, options = {}, retries = 3) {
   let lastErr = null;
   for (let i = 0; i < retries; i += 1) {
     try {
-      return await fetch(url, {
-        ...options,
-        cache: "no-store",
-        signal: AbortSignal.timeout(30000), // hamesha ke liye atke nahi
-      });
+      return await fetch(url, { ...options, cache: "no-store" });
     } catch (err) {
       lastErr = err;
       if (i < retries - 1) {
@@ -87,7 +87,7 @@ export function deduplicateOrders(list) {
 
 function fileToUploadDataUrl(file) {
   return new Promise((resolve) => {
-    if (!file) {
+    if (!file || file.size > MAX_INLINE_FILE_BYTES) {
       resolve("");
       return;
     }
@@ -143,13 +143,6 @@ export async function pushCloudPrintOrder(order, rawFile) {
   const shopKey = cleanShopKey(order.ownerPhone);
   const safeId = encodeURIComponent(String(order.id));
 
-  if (rawFile) {
-    const img = /^image\/(?!svg)/i.test(rawFile.type || "");
-    if (rawFile.size > (img ? 25 : 5) * 1024 * 1024) {
-      throw new Error(`"${rawFile.name}" bahut badi hai (PDF max 5 MB, photo max 25 MB).`);
-    }
-  }
-
   const metaPayload = {
     id: String(order.id),
     tokenNo: String(order.tokenNo || ""),
@@ -171,45 +164,6 @@ export async function pushCloudPrintOrder(order, rawFile) {
     createdAt: Number(order.createdAt) || Date.now(),
   };
 
-  // 1. Pehle file upload karein
-  const embeddedUrl =
-    order.fileUrl && String(order.fileUrl).startsWith("data:")
-      ? order.fileUrl
-      : await fileToUploadDataUrl(rawFile);
-
-  if (embeddedUrl) {
-    const parts = [];
-    for (let pos = 0; pos < embeddedUrl.length; pos += CHUNK_SIZE) {
-      parts.push(embeddedUrl.slice(pos, pos + CHUNK_SIZE));
-    }
-    // Ek hi request me poori file (3.5 MB tak); badi file tukdon me
-    const put = (path, data) =>
-      safeFetch(cloudUrl(path), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-    const chunk = (d) => ({ d });
-    let results;
-    if (embeddedUrl.length <= 3.5 * 1024 * 1024) {
-      results = [
-        await put(`print_files/${safeId}.json`, {
-          chunks: parts.map(chunk),
-          count: parts.length,
-        }),
-      ];
-    } else {
-      results = await Promise.all(
-        parts.map((part, i) => put(`print_files/${safeId}/chunks/${i}.json`, chunk(part)))
-      );
-      results.push(await put(`print_files/${safeId}/count.json`, parts.length));
-    }
-    if (results.some((r) => !r.ok)) {
-      throw new Error("File upload fail hui. Dobara try karein.");
-    }
-  }
-
-  // 2. File pahunchne ke baad hi order likhein, taaki print turant ho sake
   const metaRes = await safeFetch(
     cloudUrl(`print_orders/${shopKey}/${safeId}.json`),
     {
@@ -220,6 +174,32 @@ export async function pushCloudPrintOrder(order, rawFile) {
   );
   if (!metaRes.ok) {
     throw new Error(`Order upload error (${metaRes.status})`);
+  }
+
+  const embeddedUrl =
+    order.fileUrl && String(order.fileUrl).startsWith("data:")
+      ? order.fileUrl
+      : await fileToUploadDataUrl(rawFile);
+
+  if (embeddedUrl) {
+    const parts = [];
+    for (let pos = 0; pos < embeddedUrl.length; pos += CHUNK_SIZE) {
+      parts.push(embeddedUrl.slice(pos, pos + CHUNK_SIZE));
+    }
+    await Promise.all(
+      parts.map((part, idx) =>
+        safeFetch(cloudUrl(`print_files/${safeId}/chunks/${idx}.json`), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ d: part }),
+        })
+      )
+    );
+    await safeFetch(cloudUrl(`print_files/${safeId}/count.json`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(parts.length),
+    });
   }
 
   return metaPayload;
@@ -355,19 +335,34 @@ export async function purgeAllCloudOrdersForShop(ownerPhone, orderIds = []) {
 
 export function subscribeCloudPrintOrders(onData, ownerPhone) {
   if (typeof onData !== "function") return () => {};
-  const shopKey = cleanShopKey(ownerPhone);
-  const keys = shopKey === "default" ? ["default"] : [shopKey, "default"];
-  let active = true;
+  sharedActiveShop = cleanShopKey(ownerPhone);
+  sharedSubscribers.add(onData);
 
-  const fetchAll = async () => {
+  const runPoll = async () => {
+    if (!sharedSubscribers.size) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      sharedTimer = setTimeout(runPoll, 5000);
+      return;
+    }
+
+    const keys =
+      sharedActiveShop === "default"
+        ? ["default"]
+        : [sharedActiveShop, "default"];
+
     try {
       const collected = [];
+      let hadFailure = false;
+
       await Promise.all(
         keys.map(async (k) => {
           const res = await fetch(cloudUrl(`print_orders/${k}.json`), {
             cache: "no-store",
           });
-          if (!res.ok) return;
+          if (!res.ok) {
+            hadFailure = true;
+            return;
+          }
           const json = await res.json();
           if (json && typeof json === "object") {
             if (json._deleted && typeof json._deleted === "object") {
@@ -389,50 +384,35 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
           }
         })
       );
-      if (active) {
-        onData(
-          deduplicateOrders(
-            collected.map((o) => ({ ...o, ...pendingPatches.get(String(o.id)) }))
-          )
-        );
+
+      if (hadFailure) {
+        sharedDelay = Math.min(12000, sharedDelay + 3000);
+      } else {
+        sharedDelay = 3000;
+        const cleanRows = deduplicateOrders(collected);
+        sharedSubscribers.forEach((fn) => fn(cleanRows));
       }
     } catch {
-      // retry next cycle
+      sharedDelay = Math.min(12000, sharedDelay + 3000);
+    }
+
+    if (sharedSubscribers.size) {
+      sharedTimer = setTimeout(runPoll, sharedDelay);
     }
   };
 
-  fetchAll();
-  const timer = setInterval(fetchAll, 1000);
-  return () => {
-    active = false;
-    clearInterval(timer);
-  };
-}
-
-// Status / Paid badlav cloud me save karein, warna agla poll purana data le aata hai
-const pendingPatches = new Map();
-
-export async function updateCloudOrder(order, patch) {
-  const id = String(order.id);
-  const merged = { ...pendingPatches.get(id), ...patch };
-  pendingPatches.set(id, merged);
-  try {
-    const res = await safeFetch(
-      cloudUrl(`print_orders/${cleanShopKey(order.ownerPhone)}/${encodeURIComponent(id)}.json`),
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(merged),
-      }
-    );
-    if (res.ok) {
-      setTimeout(() => {
-        if (pendingPatches.get(id) === merged) pendingPatches.delete(id);
-      }, 5000);
-    }
-  } catch {
-    // patch pending rahega
+  if (!sharedTimer) {
+    runPoll();
   }
+
+  return () => {
+    sharedSubscribers.delete(onData);
+    if (!sharedSubscribers.size && sharedTimer) {
+      clearTimeout(sharedTimer);
+      sharedTimer = null;
+      sharedDelay = 3000;
+    }
+  };
 }
 
 export async function pushCloudPlanRequest(req) {
