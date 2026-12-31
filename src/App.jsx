@@ -31,7 +31,7 @@ import "./App.css";
 import "./theme.css";
 
 const NAV_ITEMS = [
-  { id: "tools", label: "🛠️ All Tools" },
+  { id: "tools", label: "🏠 Home" },
   { id: "idcard", label: "🪪 ID Card A4" },
   { id: "shop", label: "🏪 My Shop & QR" },
   { id: "wallet", label: "💳 My Wallet" },
