@@ -6,9 +6,11 @@ import {
   saveOrderFile,
 } from "../utils/orderFilesDb";
 import {
+  deduplicateOrders,
   deleteCloudPrintOrder,
   fetchCloudOrderFile,
   purgeAllCloudOrdersForShop,
+  subscribeCloudPrintOrders,
 } from "../utils/cloudBridge";
 
 const escapeHtml = (value) =>
@@ -141,9 +143,13 @@ export default function ShopDeskSection({
     () => user.publicBaseUrl || localStorage.getItem("afd_v5_public_url") || ""
   );
   const [showSetup, setShowSetup] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("All");
   const [autoPrint, setAutoPrint] = useState(false);
   const [autoDeleteMins, setAutoDeleteMins] = useState("5");
   const [queueSearch, setQueueSearch] = useState("");
+  const [lastSyncedAt, setLastSyncedAt] = useState("");
+  const [syncNonce, setSyncNonce] = useState(0);
   const [msg, setMsg] = useState("");
 
   useEffect(() => {
@@ -165,15 +171,28 @@ export default function ShopDeskSection({
     defaultUpiId,
   ]);
 
+  // Direct shop-level live cloud subscription taaki tab khulte hi turant orders sync hon
+  useEffect(() => {
+    if (!user?.activePlan) return undefined;
+    const unsub = subscribeCloudPrintOrders((cloudRows) => {
+      setLastSyncedAt(new Date().toLocaleTimeString("en-IN"));
+      setOrders((prev) => {
+        const localOnly = prev.filter((item) => item.orderType !== "QR Print");
+        return deduplicateOrders([...cloudRows, ...localOnly]);
+      });
+    }, user.phone);
+    return () => unsub();
+  }, [user?.activePlan, user.phone, setOrders, syncNonce]);
+
   if (!user?.activePlan) {
     return (
       <section
         className="panel stack"
-        style={{ textAlign: "center", padding: "32px 20px" }}
+        style={{ textAlign: "center", padding: "36px 20px" }}
       >
         <h2>🏪 My Shop &amp; Live QR Desk</h2>
         <p className="muted">
-          Premium Plan activate karte hi aapki dukan ka QR poster, live 4G/5G customer print queue, aur daily cash/UPI hisab seedha chalu ho jayega.
+          Premium Plan activate karte hi aapki dukan ka live QR poster, instant 4G/5G customer print queue, ID Card A4 auto-layout, aur daily cash/UPI hisab seedha chalu ho jayega.
         </p>
         <div>
           <button
@@ -224,6 +243,7 @@ export default function ShopDeskSection({
   });
 
   const visibleOrders = myOrders.filter((o) => {
+    if (statusFilter !== "All" && o.status !== statusFilter) return false;
     const q = queueSearch.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -233,6 +253,12 @@ export default function ShopDeskSection({
       String(o.tokenNo || "").toLowerCase().includes(q)
     );
   });
+
+  const pendingCount = myOrders.filter((o) => o.status === "Pending").length;
+  const printingCount = myOrders.filter((o) => o.status === "Printing").length;
+  const completedCount = myOrders.filter(
+    (o) => o.status === "Completed"
+  ).length;
 
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
@@ -273,7 +299,7 @@ export default function ShopDeskSection({
     }
     if (
       !window.confirm(
-        `Saare ${myOrders.length} old/pending orders permanently delete karein?`
+        `Saare ${myOrders.length} orders permanently delete karein?`
       )
     ) {
       return;
@@ -283,9 +309,7 @@ export default function ShopDeskSection({
     ids.forEach((id) => deleteOrderFile(id));
     setOrders((prev) => prev.filter((o) => !idSet.has(o.id)));
     await purgeAllCloudOrdersForShop(user.phone, ids);
-    setMsg(
-      "Saare purane orders permanently delete ho gaye — ab wapas nahi aayenge."
-    );
+    setMsg("Saare orders permanently delete ho gaye.");
   };
 
   const resolveOriginalBlobOrUrl = async (order) => {
@@ -301,7 +325,11 @@ export default function ShopDeskSection({
           isPdfFile && stored.type !== "application/pdf"
             ? new Blob([stored], { type: "application/pdf" })
             : stored;
-        return { url: URL.createObjectURL(typedBlob), isPdfFile, revocable: true };
+        return {
+          url: URL.createObjectURL(typedBlob),
+          isPdfFile,
+          revocable: true,
+        };
       }
       if (typeof stored === "string" && stored.startsWith("data:")) {
         const converted = dataUrlToBlob(
@@ -438,6 +466,7 @@ export default function ShopDeskSection({
       return;
     }
 
+    setMsg(`"${order.fileName}" print ke liye load ho rahi hai...`);
     const { url, isPdfFile, revocable } = await resolveOriginalBlobOrUrl(order);
     if (!url) {
       setMsg(
@@ -712,36 +741,37 @@ export default function ShopDeskSection({
         <QRCodeSVG id="desk-qr-svg" value={qrPrintUrl} size={260} includeMargin />
       </div>
 
+      {/* Top Hisab Cards */}
       <section
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
           gap: 12,
         }}
       >
-        <div className="panel" style={{ borderTop: "3px solid #d97706" }}>
+        <div className="panel" style={{ borderLeft: "4px solid #d97706" }}>
           <span className="muted">AAJ KA CASH</span>
-          <div style={{ fontSize: "1.35rem", fontWeight: 800 }}>
+          <div style={{ fontSize: "1.4rem", fontWeight: 800, marginTop: 2 }}>
             ₹{cashTotal.toFixed(2)}
           </div>
         </div>
-        <div className="panel" style={{ borderTop: "3px solid #0f766e" }}>
+        <div className="panel" style={{ borderLeft: "4px solid #0f766e" }}>
           <span className="muted">AAJ KA UPI</span>
-          <div style={{ fontSize: "1.35rem", fontWeight: 800 }}>
+          <div style={{ fontSize: "1.4rem", fontWeight: 800, marginTop: 2 }}>
             ₹{upiTotal.toFixed(2)}
           </div>
         </div>
         <div
           className="panel"
           style={{
-            borderTop: "3px solid #4f46e5",
+            borderLeft: "4px solid #4f46e5",
             display: "flex",
             flexDirection: "column",
             gap: 6,
           }}
         >
           <span className="muted">TOTAL KAMAI</span>
-          <div style={{ fontSize: "1.35rem", fontWeight: 800 }}>
+          <div style={{ fontSize: "1.4rem", fontWeight: 800 }}>
             ₹{(cashTotal + upiTotal).toFixed(2)}
           </div>
           <a
@@ -755,6 +785,7 @@ export default function ShopDeskSection({
         </div>
       </section>
 
+      {/* Modern Counter Header & QR Actions */}
       <section className="sdesk-hero">
         <div className="sdesk-head">
           <div className="sdesk-icon-box">🏪</div>
@@ -763,14 +794,27 @@ export default function ShopDeskSection({
             <a href={qrPrintUrl} target="_blank" rel="noreferrer">
               🔗 {qrPrintUrl}
             </a>
+            <span style={{ fontSize: "0.7rem", color: "#5eead4", marginTop: 2 }}>
+              ● Live Cloud Sync Active
+              {lastSyncedAt ? ` (Updated ${lastSyncedAt})` : ""}
+            </span>
           </div>
-          <button
-            type="button"
-            className="sdesk-edit-pill"
-            onClick={() => setShowSetup((v) => !v)}
-          >
-            ⚙️ {showSetup ? "Close Setup" : "Shop & UPI Settings"}
-          </button>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="sdesk-edit-pill"
+              onClick={() => setShowQrModal((v) => !v)}
+            >
+              📱 {showQrModal ? "Hide QR" : "Show QR"}
+            </button>
+            <button
+              type="button"
+              className="sdesk-edit-pill"
+              onClick={() => setShowSetup((v) => !v)}
+            >
+              ⚙️ {showSetup ? "Close Setup" : "Shop & UPI Settings"}
+            </button>
+          </div>
         </div>
 
         <div className="sdesk-actions">
@@ -786,7 +830,7 @@ export default function ShopDeskSection({
             className="sdesk-btn-light"
             onClick={() => {
               navigator.clipboard?.writeText(qrPrintUrl);
-              setMsg("Customer link copy ho gaya!");
+              setMsg("Customer QR link copy ho gaya!");
             }}
           >
             📋 Copy QR Link
@@ -815,6 +859,30 @@ export default function ShopDeskSection({
             ↗ Open Customer Page
           </a>
         </div>
+
+        {showQrModal && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: 16,
+              borderRadius: 14,
+              background: "#ffffff",
+              color: "#0f172a",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <QRCodeSVG value={qrPrintUrl} size={180} includeMargin />
+            <strong style={{ fontSize: "0.86rem" }}>
+              B&amp;W: ₹{safeBw}/page • Color: ₹{safeColor}/page
+            </strong>
+            <span style={{ fontSize: "0.73rem", color: "#475569" }}>
+              Customer phone camera se scan karke seedha file bhej sakta hai
+            </span>
+          </div>
+        )}
 
         {showSetup && (
           <form className="sdesk-setup-grid" onSubmit={handleSaveProfile}>
@@ -868,6 +936,7 @@ export default function ShopDeskSection({
         )}
       </section>
 
+      {/* Controls & Status Tabs */}
       <section className="sdesk-controls">
         <div className="sdesk-ctrl-row">
           <label className="sdesk-toggle">
@@ -893,10 +962,20 @@ export default function ShopDeskSection({
           <input
             className="sdesk-search"
             type="text"
-            placeholder="Filter token, customer ya file..."
+            placeholder="Filter token, file ya customer..."
             value={queueSearch}
             onChange={(e) => setQueueSearch(e.target.value)}
           />
+          <button
+            type="button"
+            className="adm-act-teal"
+            onClick={() => {
+              setSyncNonce((n) => n + 1);
+              setMsg("Live queue refresh ho gayi.");
+            }}
+          >
+            🔄 Sync
+          </button>
         </div>
       </section>
 
@@ -909,6 +988,7 @@ export default function ShopDeskSection({
         </div>
       )}
 
+      {/* Live Print Queue */}
       <section className="panel adm-table-card">
         <div
           style={{
@@ -917,19 +997,47 @@ export default function ShopDeskSection({
             alignItems: "center",
             justifyContent: "space-between",
             gap: 8,
-            marginBottom: 10,
+            marginBottom: 12,
           }}
         >
-          <h2 className="adm-card-title" style={{ margin: 0 }}>
-            🖨️ Live Print Queue ({visibleOrders.length})
-          </h2>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 6,
+            }}
+          >
+            <h2 className="adm-card-title" style={{ margin: "0 8px 0 0" }}>
+              🖨️ Live Print Queue ({visibleOrders.length})
+            </h2>
+            {[
+              { id: "All", label: `All (${myOrders.length})` },
+              { id: "Pending", label: `Pending (${pendingCount})` },
+              { id: "Printing", label: `Printing (${printingCount})` },
+              { id: "Completed", label: `Done (${completedCount})` },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                className={
+                  statusFilter === pill.id ? "adm-act-teal" : "pay-copy-btn"
+                }
+                style={{ padding: "4px 10px", fontSize: "0.73rem" }}
+                onClick={() => setStatusFilter(pill.id)}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
           {myOrders.length > 0 && (
             <button
               type="button"
               className="adm-act-red"
               onClick={handleDeleteAllOldOrders}
             >
-              🗑️ Delete All Old ({myOrders.length})
+              🗑️ Clear All ({myOrders.length})
             </button>
           )}
         </div>
@@ -939,7 +1047,7 @@ export default function ShopDeskSection({
             <thead>
               <tr>
                 <th>TOKEN / FILE</th>
-                <th>CUSTOMER</th>
+                <th>TYPE</th>
                 <th>PAYMENT</th>
                 <th>STATUS</th>
                 <th>ACTION</th>
@@ -949,7 +1057,7 @@ export default function ShopDeskSection({
               {visibleOrders.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="muted">
-                    Abhi queue me koi order nahi hai — QR share karte hi uploads seedha yahan aayenge.
+                    Abhi queue me koi order nahi hai — customer QR scan karke send karte hi 1 second me yahan dikhega.
                   </td>
                 </tr>
               ) : (
@@ -965,9 +1073,17 @@ export default function ShopDeskSection({
                           {o.tokenNo ? `[${o.tokenNo}] ` : ""}
                           {o.fileName}
                         </strong>
+                        <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                          {o.time || ""}
+                        </div>
                       </td>
                       <td>
-                        {o.customerName || "Walk-in"} ({o.customerPhone || "Counter"})
+                        <div style={{ fontSize: "0.78rem" }}>
+                          {o.toolTitle || "Print"}
+                        </div>
+                        <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                          {o.pages || 1}p × {o.copies || 1} copy
+                        </div>
                       </td>
                       <td>{o.paymentLabel}</td>
                       <td>
