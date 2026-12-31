@@ -29,6 +29,20 @@ function loadCashfreeSdk() {
   });
 }
 
+async function readJsonSafe(res) {
+  const text = await res.text();
+  if (/^\s*<!doctype|^\s*<html/i.test(text)) {
+    throw new Error(
+      "Cashfree backend endpoint (/api/cashfree) static hosting par active nahi hai. Hostinger Environment Variables me VITE_CASHFREE_API_URL set karein."
+    );
+  }
+  try {
+    return JSON.parse(text || "{}");
+  } catch {
+    throw new Error("Server se valid JSON response nahi mila.");
+  }
+}
+
 export default function PremiumSection({
   plans = [],
   activePlan,
@@ -60,7 +74,7 @@ export default function PremiumSection({
           `${CASHFREE_API_URL}?orderId=${encodeURIComponent(saved.orderId)}`,
           { cache: "no-store" }
         );
-        const data = await res.json();
+        const data = await readJsonSafe(res);
         if (!active) return;
 
         if (data?.orderStatus === "PAID") {
@@ -83,9 +97,9 @@ export default function PremiumSection({
             `Order status abhi ${data?.orderStatus || "ACTIVE"} hai. Thodi der baad refresh karein.`
           );
         }
-      } catch {
+      } catch (e) {
         if (active) {
-          setErr("Cashfree status verify nahi ho paya.");
+          setErr(e?.message || "Cashfree status verify nahi ho paya.");
           setStatusMsg("");
         }
       }
@@ -121,7 +135,7 @@ export default function PremiumSection({
           returnUrl: `${window.location.origin}/`,
         }),
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (!res.ok || !data?.paymentSessionId) {
         sessionStorage.removeItem(PENDING_CF_KEY);
         throw new Error(data?.error || "Cashfree session create nahi hua.");
@@ -136,6 +150,7 @@ export default function PremiumSection({
         redirectTarget: "_self",
       });
     } catch (e) {
+      sessionStorage.removeItem(PENDING_CF_KEY);
       setErr(e?.message || "Cashfree checkout start nahi ho paya.");
       setBusy(false);
     }
