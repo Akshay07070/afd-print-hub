@@ -3,83 +3,103 @@ import { useEffect, useState } from "react";
 const DB_URL =
   "https://firebasedatabase.app";
 
+const EMPTY_FORM = {
+  id: "",
+  section: "Bharti",
+  category: "Maharashtra",
+  title: "",
+  posts: "",
+  qualification: "",
+  lastDate: "",
+  tag: "Active",
+  officialUrl: "https://",
+};
+
 const DEFAULT_UPDATES = [
   {
-    id: "upd-1",
+    id: "mh-mpsc-portal",
+    section: "Bharti",
+    category: "Maharashtra",
+    title: "MPSC Rajyaseva व Group B/C — अधिकृत भरती पोर्टल",
+    posts: "अधिकृत जाहिरात पहा",
+    qualification: "पदवी / जाहिरातीनुसार",
+    lastDate: "2027-02-10",
+    tag: "Active",
+    officialUrl: "https://mpsc.gov.in",
+  },
+  {
+    id: "central-ssc-portal",
     section: "Bharti",
     category: "Central",
-    title: "SSC Combined Recruitment — Official Portal Notification",
-    posts: "Official Notice Dekhein",
+    title: "SSC संयुक्त भरती परीक्षा — अधिकृत अर्ज पोर्टल",
+    posts: "अधिकृत जाहिरात पहा",
+    qualification: "10वी / 12वी / पदवी",
     lastDate: "2027-01-31",
     tag: "Active",
     officialUrl: "https://ssc.gov.in",
   },
   {
-    id: "upd-2",
-    section: "Bharti",
-    category: "Maharashtra",
-    title: "MPSC Rajyaseva & Group B/C — Online Application Portal",
-    posts: "Official Notice Dekhein",
-    lastDate: "2027-02-10",
-    tag: "Extended",
-    officialUrl: "https://mpsc.gov.in",
-  },
-  {
-    id: "upd-3",
+    id: "rrb-apply-portal",
     section: "Bharti",
     category: "Railway",
-    title: "Railway Recruitment Boards (RRB) — Official Bharti Portal",
-    posts: "Official Notice Dekhein",
-    lastDate: "2027-02-03",
-    tag: "Active",
+    title: "रेल्वे भरती मंडळ (RRB) — अधिकृत ऑनलाइन अर्ज",
+    posts: "अधिकृत जाहिरात पहा",
+    qualification: "10वी / ITI / पदवी",
+    lastDate: "2027-02-05",
+    tag: "Extended",
     officialUrl: "https://rrbapply.gov.in",
   },
   {
-    id: "upd-4",
+    id: "ibps-bank-portal",
     section: "Bharti",
     category: "Banking",
-    title: "IBPS Clerk / PO / SO — Official Recruitment & Call Letter",
-    posts: "Official Notice Dekhein",
-    lastDate: "2027-01-18",
+    title: "IBPS बँक भरती (Clerk / PO / SO) — अधिकृत पोर्टल",
+    posts: "अधिकृत जाहिरात पहा",
+    qualification: "कोणत्याही शाखेतील पदवी",
+    lastDate: "2027-01-20",
     tag: "Closing Soon",
     officialUrl: "https://ibps.in",
   },
   {
-    id: "upd-5",
+    id: "ht-rrb",
     section: "HallTicket",
     category: "Railway",
-    title: "RRB Exam Admit Card / City Intimation — Official Link",
+    title: "RRB परीक्षा प्रवेशपत्र व सिटी स्लिप — अधिकृत लिंक",
     posts: "",
+    qualification: "",
     lastDate: "",
     tag: "",
     officialUrl: "https://rrbapply.gov.in",
   },
   {
-    id: "upd-6",
+    id: "ht-ibps",
     section: "HallTicket",
     category: "Banking",
-    title: "IBPS Main Exam Call Letter Download — Official Portal",
+    title: "IBPS कॉल लेटर डाउनलोड — अधिकृत पोर्टल",
     posts: "",
+    qualification: "",
     lastDate: "",
     tag: "",
     officialUrl: "https://ibps.in",
   },
   {
-    id: "upd-7",
+    id: "res-upsc",
     section: "Result",
     category: "Central",
-    title: "UPSC Written & Final Result PDF — Official Archive",
+    title: "UPSC लेखी व अंतिम निकाल PDF — अधिकृत संकेतस्थळ",
     posts: "",
+    qualification: "",
     lastDate: "",
     tag: "",
     officialUrl: "https://upsc.gov.in",
   },
   {
-    id: "upd-8",
+    id: "res-mpsc",
     section: "Result",
     category: "Maharashtra",
-    title: "MPSC Merit List & Cut-off — Official Website",
+    title: "MPSC गुणवत्ता यादी व कट-ऑफ — अधिकृत संकेतस्थळ",
     posts: "",
+    qualification: "",
     lastDate: "",
     tag: "",
     officialUrl: "https://mpsc.gov.in",
@@ -92,20 +112,21 @@ function formatDateIN(isoDate) {
   return `${d}/${m}/${y}`;
 }
 
+function isAllowedOfficialUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    return parsed.protocol === "https:" && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export default function ExamUpdatesBoard({ isEditor = false }) {
   const [items, setItems] = useState(DEFAULT_UPDATES);
   const [selectedCat, setSelectedCat] = useState("All");
   const [searchText, setSearchText] = useState("");
-  const [showAddForm, setShowAddForm] = useState(isEditor);
-  const [form, setForm] = useState({
-    section: "Bharti",
-    category: "Maharashtra",
-    title: "",
-    posts: "",
-    lastDate: "",
-    tag: "Active",
-    officialUrl: "https://",
-  });
+  const [showForm, setShowForm] = useState(isEditor);
+  const [form, setForm] = useState(EMPTY_FORM);
   const [note, setNote] = useState("");
 
   useEffect(() => {
@@ -116,7 +137,9 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
         if (!alive || !data || typeof data !== "object") return;
         const rows = Object.values(data).filter((x) => x && x.id && x.title);
         if (rows.length > 0) {
-          rows.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+          rows.sort(
+            (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)
+          );
           setItems(rows);
         }
       })
@@ -128,58 +151,80 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
     };
   }, []);
 
-  const handleAddUpdate = async (e) => {
+  const handleSaveUpdate = async (e) => {
     e.preventDefault();
     if (!isEditor) return;
     const cleanTitle = form.title.trim();
     const cleanUrl = form.officialUrl.trim();
     if (cleanTitle.length < 5) {
-      setNote("Kripya update ka clear title likhein.");
+      setNote("Kripya apne shabdon me kam se kam 5 akshar ka title likhein.");
       return;
     }
-    if (!/^https:\/\//i.test(cleanUrl)) {
-      setNote("Sirf official https:// website link daalein.");
+    if (!isAllowedOfficialUrl(cleanUrl)) {
+      setNote("Sirf valid https:// official portal link daalein.");
       return;
     }
-    const newItem = {
-      id: `upd-${Date.now()}`,
+
+    const isEditing = Boolean(form.id);
+    const recordId = isEditing ? form.id : `upd-${Date.now()}`;
+    const record = {
+      id: recordId,
       section: form.section,
       category: form.category,
       title: cleanTitle,
       posts: form.posts.trim(),
+      qualification: form.qualification.trim(),
       lastDate: form.lastDate.trim(),
       tag: form.tag,
       officialUrl: cleanUrl,
       createdAt: Date.now(),
     };
-    const next = [newItem, ...items];
-    setItems(next);
-    setForm({
-      section: "Bharti",
-      category: "Maharashtra",
-      title: "",
-      posts: "",
-      lastDate: "",
-      tag: "Active",
-      officialUrl: "https://",
-    });
-    setNote("Naya official update publish ho gaya.");
+
+    setItems((prev) =>
+      isEditing
+        ? prev.map((row) => (row.id === recordId ? record : row))
+        : [record, ...prev]
+    );
+    setForm(EMPTY_FORM);
+    setNote(
+      isEditing
+        ? "Official update edit hokar save ho gaya."
+        : "Naya official update publish ho gaya."
+    );
 
     try {
-      await fetch(`${DB_URL}/exam_updates/${encodeURIComponent(newItem.id)}.json`, {
+      await fetch(`${DB_URL}/exam_updates/${encodeURIComponent(recordId)}.json`, {
         method: "PUT",
         headers: { "Content-Type": "text/plain;charset=UTF-8" },
-        body: JSON.stringify(newItem),
+        body: JSON.stringify(record),
       });
     } catch {
-      setNote("Local list me add hua — internet check karke dobara save karein.");
+      setNote("Local list update hui — internet check karke dobara save karein.");
     }
   };
 
-  const handleDeleteUpdate = async (id) => {
+  const handleEditStart = (row) => {
+    if (!isEditor || !row) return;
+    setForm({
+      id: row.id,
+      section: row.section || "Bharti",
+      category: row.category || "Maharashtra",
+      title: row.title || "",
+      posts: row.posts || "",
+      qualification: row.qualification || "",
+      lastDate: row.lastDate || "",
+      tag: row.tag || "Active",
+      officialUrl: row.officialUrl || "https://",
+    });
+    setShowForm(true);
+    setNote(`Editing: ${row.title}`);
+  };
+
+  const handleDelete = async (id) => {
     if (!isEditor || !id) return;
     setItems((prev) => prev.filter((item) => item.id !== id));
-    setNote("Update delete ho gaya.");
+    if (form.id === id) setForm(EMPTY_FORM);
+    setNote("Update permanently delete ho gaya.");
     try {
       await fetch(`${DB_URL}/exam_updates/${encodeURIComponent(id)}.json`, {
         method: "DELETE",
@@ -190,20 +235,21 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
   };
 
   const q = searchText.trim().toLowerCase();
-  const matchRow = (row) => {
-    const catOk = selectedCat === "All" || row.category === selectedCat;
-    const qOk =
+  const matches = (row) => {
+    const catMatch = selectedCat === "All" || row.category === selectedCat;
+    const textMatch =
       !q ||
       row.title.toLowerCase().includes(q) ||
-      String(row.category || "").toLowerCase().includes(q);
-    return catOk && qOk;
+      String(row.category || "").toLowerCase().includes(q) ||
+      String(row.qualification || "").toLowerCase().includes(q);
+    return catMatch && textMatch;
   };
 
-  const bhartiRows = items.filter((i) => i.section === "Bharti" && matchRow(i));
+  const bhartiRows = items.filter((i) => i.section === "Bharti" && matches(i));
   const hallTickets = items.filter(
-    (i) => i.section === "HallTicket" && matchRow(i)
+    (i) => i.section === "HallTicket" && matches(i)
   );
-  const results = items.filter((i) => i.section === "Result" && matchRow(i));
+  const results = items.filter((i) => i.section === "Result" && matches(i));
 
   return (
     <section className="panel stack">
@@ -217,11 +263,11 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
         }}
       >
         <div>
-          <h3 style={{ fontSize: "1.05rem", fontWeight: 800, color: "#03252e" }}>
+          <h3 style={{ fontSize: "1.06rem", fontWeight: 800, color: "#03252e" }}>
             📋 Bharti, प्रवेशपत्र (Hall Ticket) व निकाल Board
           </h3>
           <p className="muted">
-            Apne shabdon me short summary + seedha official government portal link
+            Apne shabdon me short facts summary + seedha official government link
           </p>
         </div>
 
@@ -249,9 +295,12 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
             <button
               type="button"
               className="adm-act-teal"
-              onClick={() => setShowAddForm((v) => !v)}
+              onClick={() => {
+                if (showForm && form.id) setForm(EMPTY_FORM);
+                setShowForm((v) => !v);
+              }}
             >
-              {showAddForm ? "Hide Form" : "+ Add Update"}
+              {showForm ? "Hide Form" : "+ Add Update"}
             </button>
           )}
         </div>
@@ -266,8 +315,8 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
         </div>
       )}
 
-      {isEditor && showAddForm && (
-        <form className="sdesk-setup-grid" onSubmit={handleAddUpdate}>
+      {isEditor && showForm && (
+        <form className="sdesk-setup-grid" onSubmit={handleSaveUpdate}>
           <label>
             Section
             <select
@@ -297,10 +346,10 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
             </select>
           </label>
           <label style={{ gridColumn: "1 / -1" }}>
-            Apna Original Title (Doosri site se copy na karein)
+            Apna Original Title (Doosri website ka text copy na karein)
             <input
               type="text"
-              placeholder="Udaharan: Pune Apprentice Bharti 2027 — 105 Pads"
+              placeholder="Udaharan: Maharashtra Talathi Bharti 2027 — Online Form"
               value={form.title}
               onChange={(e) =>
                 setForm((p) => ({ ...p, title: e.target.value }))
@@ -308,13 +357,24 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
             />
           </label>
           <label>
-            Posts / Short Note
+            Total Posts / Short Note
             <input
               type="text"
-              placeholder="105 Pads"
+              placeholder="120 Pads"
               value={form.posts}
               onChange={(e) =>
                 setForm((p) => ({ ...p, posts: e.target.value }))
+              }
+            />
+          </label>
+          <label>
+            Patrata (Qualification)
+            <input
+              type="text"
+              placeholder="10वी / 12वी / पदवी"
+              value={form.qualification}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, qualification: e.target.value }))
               }
             />
           </label>
@@ -340,8 +400,8 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
               <option value="Last Day">आज शेवटची तारीख</option>
             </select>
           </label>
-          <label>
-            Official Website URL (https://)
+          <label style={{ gridColumn: "1 / -1" }}>
+            Official Government / Board URL (https://)
             <input
               type="url"
               placeholder="https://mpsc.gov.in"
@@ -352,7 +412,7 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
             />
           </label>
           <button type="submit" className="sdesk-btn-primary">
-            💾 Publish Official Update
+            {form.id ? "💾 Update Save Karein" : "💾 Publish Official Update"}
           </button>
         </form>
       )}
@@ -421,6 +481,9 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
                         {row.posts && (
                           <span className="muted">{row.posts}</span>
                         )}
+                        {row.qualification && (
+                          <span className="muted">• {row.qualification}</span>
+                        )}
                       </div>
                     </td>
                     <td style={{ whiteSpace: "nowrap" }}>
@@ -446,13 +509,22 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
                     </td>
                     {isEditor && (
                       <td>
-                        <button
-                          type="button"
-                          className="adm-act-red"
-                          onClick={() => handleDeleteUpdate(row.id)}
-                        >
-                          Delete
-                        </button>
+                        <div className="adm-user-actions">
+                          <button
+                            type="button"
+                            className="adm-act-amber"
+                            onClick={() => handleEditStart(row)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-act-red"
+                            onClick={() => handleDelete(row.id)}
+                          >
+                            Delete
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -515,13 +587,22 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
                     » {ht.title}
                   </a>
                   {isEditor && (
-                    <button
-                      type="button"
-                      className="adm-act-red"
-                      onClick={() => handleDeleteUpdate(ht.id)}
-                    >
-                      ×
-                    </button>
+                    <div style={{ display: "flex", gap: 4 }}>
+                      <button
+                        type="button"
+                        className="adm-act-amber"
+                        onClick={() => handleEditStart(ht)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-act-red"
+                        onClick={() => handleDelete(ht.id)}
+                      >
+                        ×
+                      </button>
+                    </div>
                   )}
                 </li>
               ))}
@@ -580,13 +661,22 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
                     » {resItem.title}
                   </a>
                   {isEditor && (
-                    <button
-                      type="button"
-                      className="adm-act-red"
-                      onClick={() => handleDeleteUpdate(resItem.id)}
-                    >
-                      ×
-                    </button>
+                    <div style={{ display: "flex", gap: 4 }}>
+                      <button
+                        type="button"
+                        className="adm-act-amber"
+                        onClick={() => handleEditStart(resItem)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-act-red"
+                        onClick={() => handleDelete(resItem.id)}
+                      >
+                        ×
+                      </button>
+                    </div>
                   )}
                 </li>
               ))}
