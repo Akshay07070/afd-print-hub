@@ -721,7 +721,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
             एकूण जागा (Total Posts)
             <input
               type="text"
-              placeholder="Khali rakhne par table se auto-total hoga"
+              placeholder="Auto-total if blank"
               value={form.posts}
               onChange={(e) =>
                 setForm((p) => ({ ...p, posts: e.target.value }))
@@ -789,7 +789,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
             अर्जाची फी
             <input
               type="text"
-              placeholder="GEN/OBC: ₹500 | SC/ST/महिला: ₹250"
+              placeholder="GEN ₹500 | SC/ST ₹250"
               value={form.feeText}
               onChange={(e) =>
                 setForm((p) => ({ ...p, feeText: e.target.value }))
@@ -897,7 +897,11 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
               }}
             />
           </label>
-          <button type="submit" className="sdesk-btn-primary">
+          <button
+            type="submit"
+            className="sdesk-btn-primary"
+            style={{ gridColumn: "1 / -1", justifyContent: "center" }}
+          >
             {form.id
               ? "💾 Update Save Karein & Preview Dekhein"
               : "💾 Publish Bharti Detail Page"}

@@ -15,6 +15,7 @@ export default function QrPrintPage({
   const fileInputRef = useRef(null);
 
   const [selectedFiles, setSelectedFiles] = useState([]);
+  const [filePagesMap, setFilePagesMap] = useState({});
   const [colorMode, setColorMode] = useState("bw");
   const [sideMode, setSideMode] = useState("single");
   const [pages, setPages] = useState(1);
@@ -32,11 +33,24 @@ export default function QrPrintPage({
   const safePages = Math.max(1, Number(pages) || 1);
   const safeCopies = Math.max(1, Number(copies) || 1);
   const effectiveSides = sideMode === "double" ? 2 : 1;
-  const billablePagesPerFile =
-    sideMode === "double" ? Math.ceil(safePages / effectiveSides) : safePages;
+  const getBillablePages = (count) =>
+    sideMode === "double" ? Math.ceil(count / effectiveSides) : count;
   const fileCount = Math.max(1, selectedFiles.length);
-  const perFileAmount = billablePagesPerFile * safeCopies * unitRate;
-  const totalAmount = fileCount * perFileAmount;
+
+  const perFileDetails = selectedFiles.map((f) => {
+    const key = makeFileKey(f);
+    const detectedPages =
+      selectedFiles.length === 1
+        ? safePages
+        : Math.max(1, Number(filePagesMap[key]) || 1);
+    const amount = getBillablePages(detectedPages) * safeCopies * unitRate;
+    return { key, pages: detectedPages, amount };
+  });
+
+  const totalAmount =
+    selectedFiles.length > 0
+      ? perFileDetails.reduce((sum, item) => sum + item.amount, 0)
+      : getBillablePages(safePages) * safeCopies * unitRate;
 
   const upiUrl =
     typeof buildUpiUrl === "function"
@@ -58,24 +72,38 @@ export default function QrPrintPage({
     });
   };
 
-  // PDF ke pages khud gino (photo = 1 page)
+  // Har PDF ke pages alag se gino (photo = 1 page)
   useEffect(() => {
     if (!selectedFiles.length) return;
     let cancelled = false;
     (async () => {
+      const nextMap = {};
       let total = 0;
       for (const item of selectedFiles) {
         const file = item.file || item;
+        const key = makeFileKey(file);
+        const isPdfFile =
+          file.type === "application/pdf" ||
+          String(file.name || "").toLowerCase().endsWith(".pdf");
+        let count = 1;
         try {
-          total +=
-            file.type === "application/pdf"
-              ? (await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true })).getPageCount()
-              : 1;
+          count = isPdfFile
+            ? (
+                await PDFDocument.load(await file.arrayBuffer(), {
+                  ignoreEncryption: true,
+                })
+              ).getPageCount()
+            : 1;
         } catch {
-          total += 1;
+          count = 1;
         }
+        nextMap[key] = Math.max(1, count);
+        total += nextMap[key];
       }
-      if (!cancelled) setPages(total);
+      if (!cancelled) {
+        setFilePagesMap(nextMap);
+        setPages(total);
+      }
     })();
     return () => {
       cancelled = true;
@@ -84,6 +112,11 @@ export default function QrPrintPage({
 
   const handleRemoveFile = (key) => {
     setSelectedFiles((prev) => prev.filter((f) => makeFileKey(f) !== key));
+    setFilePagesMap((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
   };
 
   const handleSubmit = async (e) => {
@@ -127,11 +160,15 @@ export default function QrPrintPage({
           const isPdf =
             rawFile.type === "application/pdf" ||
             rawFile.name.toLowerCase().endsWith(".pdf");
+          const detail = perFileDetails[i] || {
+            pages: 1,
+            amount: unitRate * safeCopies,
+          };
 
           const paymentLabel =
             payMethod === "upi"
-              ? `UPI ₹${perFileAmount} (UTR: ${cleanUtr})`
-              : `Cash at Counter ₹${perFileAmount}`;
+              ? `UPI ₹${detail.amount} (UTR: ${cleanUtr})`
+              : `Cash at Counter ₹${detail.amount}`;
 
           const orderObj = {
             id: orderId,
@@ -146,9 +183,9 @@ export default function QrPrintPage({
             customerName: "Walk-in",
             customerPhone: "Counter",
             orderType: "QR Print",
-            pages: safePages,
+            pages: detail.pages,
             copies: safeCopies,
-            totalAmount: perFileAmount,
+            totalAmount: detail.amount,
             paymentLabel,
             paymentVerified: false,
             status: "Pending",
@@ -172,6 +209,8 @@ export default function QrPrintPage({
         payMethod,
       });
       setSelectedFiles([]);
+      setFilePagesMap({});
+      setPages(1);
       setUtr("");
     } catch (err) {
       setError(
@@ -319,9 +358,10 @@ export default function QrPrintPage({
                 border: "1px solid #e2e8f0",
               }}
             >
-              {selectedFiles.map((f) => {
+              {selectedFiles.map((f, idx) => {
                 const key = makeFileKey(f);
                 const sizeKb = Math.max(1, Math.round(f.size / 1024));
+                const pg = perFileDetails[idx]?.pages || 1;
                 return (
                   <div
                     key={key}
@@ -347,7 +387,7 @@ export default function QrPrintPage({
                         fontWeight: 600,
                       }}
                     >
-                      {f.name} ({sizeKb} KB)
+                      {f.name} ({pg}p • {sizeKb} KB)
                     </span>
                     <button
                       type="button"
@@ -448,11 +488,12 @@ export default function QrPrintPage({
 
           <div className="qrp-two">
             <label>
-              PAGES (PER FILE)
+              {selectedFiles.length > 1 ? "TOTAL PAGES (AUTO)" : "PAGES"}
               <input
                 type="number"
                 min="1"
                 value={pages}
+                readOnly={selectedFiles.length > 1}
                 onChange={(e) => setPages(e.target.value)}
               />
             </label>

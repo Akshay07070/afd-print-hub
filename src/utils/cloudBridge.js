@@ -1,5 +1,5 @@
-﻿const FALLBACK_DB_URL =
-  "https://firebasedatabase.app";
+const FALLBACK_DB_URL =
+  "https://afdprinthub-default-rtdb.asia-southeast1.firebasedatabase.app";
 
 const envDb = String(import.meta.env.VITE_FIREBASE_DB_URL || "")
   .trim()
@@ -14,10 +14,6 @@ const MAX_INLINE_FILE_BYTES = 5 * 1024 * 1024;
 const CHUNK_SIZE = 180 * 1024;
 
 let cloudDeletedCache = new Set();
-let sharedTimer = null;
-let sharedDelay = 5000;
-let sharedSubscribers = new Set();
-let sharedActiveShop = "default";
 
 function cloudUrl(dbPath) {
   const clean = String(dbPath || "").replace(/^\/+/, "");
@@ -267,11 +263,6 @@ export async function deleteCloudPrintOrder(orderId, ownerPhone) {
         2
       ).catch(() => null),
       safeFetch(
-        cloudUrl(`print_orders/default/${encodeURIComponent(cleanId)}.json`),
-        { method: "DELETE" },
-        2
-      ).catch(() => null),
-      safeFetch(
         cloudUrl(`print_files/${encodeURIComponent(cleanId)}.json`),
         { method: "DELETE" },
         2
@@ -321,15 +312,6 @@ export async function purgeAllCloudOrdersForShop(ownerPhone, orderIds = []) {
         },
         2
       ).catch(() => null),
-      safeFetch(
-        cloudUrl("print_orders/default.json"),
-        {
-          method: "PUT",
-          headers: { "Content-Type": "text/plain;charset=UTF-8" },
-          body: JSON.stringify(resetNode),
-        },
-        2
-      ).catch(() => null),
       ...orderIds.map((id) =>
         safeFetch(
           cloudUrl(`print_files/${encodeURIComponent(id)}.json`),
@@ -353,6 +335,7 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
 
   const fetchAll = async () => {
     if (loading) return;
+    if (typeof document !== "undefined" && document.hidden) return;
     loading = true;
     try {
       const collected = [];
@@ -372,13 +355,7 @@ export function subscribeCloudPrintOrders(onData, ownerPhone) {
         })
       );
       if (active) {
-        const patches =
-          typeof pendingPatches !== "undefined" ? pendingPatches : new Map();
-        onData(
-          deduplicateOrders(
-            collected.map((o) => ({ ...o, ...patches.get(String(o.id)) }))
-          )
-        );
+        onData(deduplicateOrders(collected));
       }
     } catch (e) {
       console.warn(e);

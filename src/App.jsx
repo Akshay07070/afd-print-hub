@@ -38,9 +38,14 @@ const NAV_ITEMS = [
   { id: "premium", label: "✨ Premium Plans" },
 ];
 
-const SYNC_DB_URL = String(import.meta.env.VITE_FIREBASE_DB_URL || "")
+const FALLBACK_DB_URL =
+  "https://afdprinthub-default-rtdb.asia-southeast1.firebasedatabase.app";
+const envSyncDb = String(import.meta.env.VITE_FIREBASE_DB_URL || "")
   .trim()
+  .replace(/^["']|["']$/g, "")
   .replace(/\/+$/, "");
+const SYNC_DB_URL =
+  envSyncDb && envSyncDb.includes("afdprinthub") ? envSyncDb : FALLBACK_DB_URL;
 
 async function syncMemberToCloud(record) {
   const cleanPhone = String(record?.phone || "").replace(/\D/g, "").slice(-10);

@@ -132,6 +132,8 @@ export default function ShopDeskSection({
 }) {
   const directInputRef = useRef(null);
   const printedIdsRef = useRef(new Set());
+  const handlePrintOrderRef = useRef(null);
+  const ordersRef = useRef(orders);
 
   const [shopName, setShopName] = useState(
     user.shopName || defaultShopName || ""
@@ -151,6 +153,10 @@ export default function ShopDeskSection({
   const [lastSyncedAt, setLastSyncedAt] = useState("");
   const [syncNonce, setSyncNonce] = useState(0);
   const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    ordersRef.current = orders;
+  }, [orders]);
 
   useEffect(() => {
     const savedUrl =
@@ -184,34 +190,54 @@ export default function ShopDeskSection({
     return () => unsub();
   }, [user?.activePlan, user.phone, setOrders, syncNonce]);
 
-  if (!user?.activePlan) {
-    return (
-      <section
-        className="panel stack"
-        style={{ textAlign: "center", padding: "36px 20px" }}
-      >
-        <h2>🏪 My Shop &amp; Live QR Desk</h2>
-        <p className="muted">
-          Premium Plan activate karte hi aapki dukan ka live QR poster, instant 4G/5G customer print queue, ID Card A4 auto-layout, aur daily cash/UPI hisab seedha chalu ho jayega.
-        </p>
-        <div>
-          <button
-            type="button"
-            className="sdesk-btn-primary"
-            onClick={() => {
-              if (typeof onOpenPremium === "function") {
-                onOpenPremium();
-              } else {
-                window.location.hash = "#premium";
-              }
-            }}
-          >
-            ✨ Premium Plan Activate Karein
-          </button>
-        </div>
-      </section>
+  const myPhoneKey = String(user.phone || "").replace(/\D/g, "").slice(-10);
+  const myOrders = orders.filter((o) => {
+    const orderOwnerKey = String(o.ownerPhone || "")
+      .replace(/\D/g, "")
+      .slice(-10);
+    if (myPhoneKey) {
+      return orderOwnerKey === myPhoneKey;
+    }
+    return !orderOwnerKey || o.ownerPhone === "default";
+  });
+
+  useEffect(() => {
+    if (!user?.activePlan || !autoPrint) return;
+    const nextPending = myOrders.find(
+      (o) =>
+        o.status === "Pending" &&
+        (!isUpiOrder(o) || o.paymentVerified) &&
+        !printedIdsRef.current.has(o.id)
     );
-  }
+    if (nextPending && typeof handlePrintOrderRef.current === "function") {
+      printedIdsRef.current.add(nextPending.id);
+      handlePrintOrderRef.current(nextPending);
+    }
+  }, [user?.activePlan, autoPrint, myOrders]);
+
+  useEffect(() => {
+    if (!user?.activePlan) return undefined;
+    const mins = Number(autoDeleteMins);
+    if (!mins || mins <= 0) return undefined;
+    const sweepOld = () => {
+      const cutoff = Date.now() - mins * 60 * 1000;
+      const removable = (ordersRef.current || []).filter((o) => {
+        const isDone = o.status === "Completed" || o.status === "Printing";
+        const stamp = Number(o.completedAt || o.createdAt || 0);
+        return isDone && (stamp === 0 || stamp < cutoff);
+      });
+      if (!removable.length) return;
+      const ids = new Set(removable.map((r) => r.id));
+      removable.forEach((r) => {
+        deleteOrderFile(r.id);
+        deleteCloudPrintOrder(r.id, r.ownerPhone || user.phone);
+      });
+      setOrders((prev) => prev.filter((o) => !ids.has(o.id)));
+    };
+    sweepOld();
+    const timer = setInterval(sweepOld, 10000);
+    return () => clearInterval(timer);
+  }, [user?.activePlan, autoDeleteMins, setOrders, user.phone]);
 
   const activeShop = (
     shopName.trim() ||
@@ -228,19 +254,6 @@ export default function ShopDeskSection({
   )}&upi=${encodeURIComponent(activeUpi)}&owner=${encodeURIComponent(
     user.phone || ""
   )}&bw=${encodeURIComponent(safeBw)}&color=${encodeURIComponent(safeColor)}`;
-
-  const myPhoneKey = String(user.phone || "").replace(/\D/g, "").slice(-10);
-  const myOrders = orders.filter((o) => {
-    const orderOwnerKey = String(o.ownerPhone || "")
-      .replace(/\D/g, "")
-      .slice(-10);
-    return (
-      (myPhoneKey && orderOwnerKey === myPhoneKey) ||
-      o.ownerPhone === "default" ||
-      !o.ownerPhone ||
-      (o.shopName && o.shopName.toLowerCase() === activeShop.toLowerCase())
-    );
-  });
 
   const visibleOrders = myOrders.filter((o) => {
     if (statusFilter !== "All" && o.status !== statusFilter) return false;
@@ -530,43 +543,37 @@ export default function ShopDeskSection({
   };
 
   useEffect(() => {
-    if (!autoPrint) return;
-    const nextPending = myOrders.find(
-      (o) =>
-        o.status === "Pending" &&
-        (!isUpiOrder(o) || o.paymentVerified) &&
-        !printedIdsRef.current.has(o.id)
-    );
-    if (nextPending) {
-      printedIdsRef.current.add(nextPending.id);
-      handlePrintOrder(nextPending);
-    }
-  }, [autoPrint, myOrders]);
+    handlePrintOrderRef.current = handlePrintOrder;
+  });
 
-  useEffect(() => {
-    const mins = Number(autoDeleteMins);
-    if (!mins || mins <= 0) return undefined;
-    const sweepOld = () => {
-      const cutoff = Date.now() - mins * 60 * 1000;
-      setOrders((prev) => {
-        const removable = prev.filter((o) => {
-          const isDone = o.status === "Completed" || o.status === "Printing";
-          const stamp = Number(o.completedAt || o.createdAt || 0);
-          return isDone && (stamp === 0 || stamp < cutoff);
-        });
-        if (!removable.length) return prev;
-        removable.forEach((r) => {
-          deleteOrderFile(r.id);
-          deleteCloudPrintOrder(r.id, r.ownerPhone || user.phone);
-        });
-        const ids = new Set(removable.map((r) => r.id));
-        return prev.filter((o) => !ids.has(o.id));
-      });
-    };
-    sweepOld();
-    const timer = setInterval(sweepOld, 10000);
-    return () => clearInterval(timer);
-  }, [autoDeleteMins, setOrders, user.phone]);
+  if (!user?.activePlan) {
+    return (
+      <section
+        className="panel stack"
+        style={{ textAlign: "center", padding: "36px 20px" }}
+      >
+        <h2>🏪 My Shop &amp; Live QR Desk</h2>
+        <p className="muted">
+          Premium Plan activate karte hi aapki dukan ka live QR poster, instant 4G/5G customer print queue, ID Card A4 auto-layout, aur daily cash/UPI hisab seedha chalu ho jayega.
+        </p>
+        <div>
+          <button
+            type="button"
+            className="sdesk-btn-primary"
+            onClick={() => {
+              if (typeof onOpenPremium === "function") {
+                onOpenPremium();
+              } else {
+                window.location.hash = "#premium";
+              }
+            }}
+          >
+            ✨ Premium Plan Activate Karein
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   const handleDirectUpload = async (e) => {
     const picked = e.target.files?.[0];

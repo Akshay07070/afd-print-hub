@@ -5,7 +5,7 @@ export const config = {
 };
 
 const FALLBACK_DB_URL =
-  "https://firebasedatabase.app";
+  "https://afdprinthub-default-rtdb.asia-southeast1.firebasedatabase.app";
 
 const envDb = String(process.env.VITE_FIREBASE_DB_URL || "")
   .trim()

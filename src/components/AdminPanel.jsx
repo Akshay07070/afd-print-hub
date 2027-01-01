@@ -16,9 +16,14 @@ const ADMIN_PIN_STORAGE_KEY = "afd_v5_admin_pin";
 const ADMIN_AUTH_SESSION_KEY = "afd_v5_admin_unlocked";
 const DELETED_USERS_KEY = "afd_v5_deleted_users";
 const DEFAULT_ADMIN_PIN = String(import.meta.env.VITE_ADMIN_PIN || "1234").trim();
-const DB_URL = String(import.meta.env.VITE_FIREBASE_DB_URL || "")
+const FALLBACK_DB_URL =
+  "https://afdprinthub-default-rtdb.asia-southeast1.firebasedatabase.app";
+const envDbUrl = String(import.meta.env.VITE_FIREBASE_DB_URL || "")
   .trim()
+  .replace(/^["']|["']$/g, "")
   .replace(/\/+$/, "");
+const DB_URL =
+  envDbUrl && envDbUrl.includes("afdprinthub") ? envDbUrl : FALLBACK_DB_URL;
 
 function normalizePhone(phone) {
   return String(phone || "").replace(/\D/g, "").slice(-10);
@@ -148,7 +153,7 @@ export default function AdminPanel({
   const [pinError, setPinError] = useState("");
   const [newPinDraft, setNewPinDraft] = useState("");
 
-  const [section, setSection] = useState("plans");
+  const [section, setSection] = useState("overview");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [userQuery, setUserQuery] = useState("");
   const [toast, setToast] = useState("");
@@ -268,7 +273,10 @@ export default function AdminPanel({
       }
     };
     window.addEventListener("storage", onStorage);
-    const timer = setInterval(() => syncRegisteredMembers(false), 3000);
+    const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      syncRegisteredMembers(false);
+    }, 30000);
 
     return () => {
       window.removeEventListener("storage", onStorage);
