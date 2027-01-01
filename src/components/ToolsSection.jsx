@@ -1,79 +1,155 @@
+import ExamUpdatesBoard from "./ExamUpdatesBoard";
+
 const CATEGORIES = [
-  { id: "all", label: "All Tools", match: [] },
-  { id: "photo", label: "Photo & ID", match: ["photo", "image", "id"] },
-  { id: "pdf", label: "PDF Tools", match: ["pdf", "doc"] },
-  { id: "exam", label: "Exam & Form", match: ["exam", "form"] },
+  { id: "all", label: "Home" },
+  { id: "photo", label: "Photo & ID" },
+  { id: "pdf", label: "PDF Tools" },
+  { id: "exam", label: "Exam & Form" },
 ];
 
 export default function ToolsSection({
   user,
-  search = "",
+  search,
   setSearch,
-  category = "all",
+  category,
   setCategory,
   filteredTools = [],
   getPrice,
   onOpenTool,
 }) {
-  const selected = CATEGORIES.find((c) => c.id === category);
-  const list = filteredTools.filter(
-    (t) =>
-      category === "all" ||
-      selected?.match.some((m) => String(t.category || "").toLowerCase().includes(m))
-  );
-  const card = {
-    padding: 18,
-    background: "#fff",
-    border: "1px solid #d5deec",
-    borderRadius: 14,
-  };
+  const showExamBoard = category === "exam";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <section style={{ ...card, display: "flex", flexWrap: "wrap", gap: 8 }}>
-        <input
-          type="search"
-          placeholder="Search tools..."
-          value={search}
-          onChange={(e) => setSearch?.(e.target.value)}
-          style={{ flex: "1 1 240px", padding: 10, border: "1px solid #cbd5e1" }}
-        />
-        {CATEGORIES.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className={category === c.id ? "btn-purple" : "sdesk-btn-light"}
-            onClick={() => setCategory?.(c.id)}
-          >
-            {c.label}
-          </button>
-        ))}
-      </section>
-
-      {list.length === 0 && <p style={card}>Koi tool nahi mila.</p>}
-
+    <div className="stack">
       <section
+        className="panel"
         style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))",
-          gap: 16,
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 10,
         }}
       >
-        {list.map((tool) => (
-          <article key={tool.id} style={{ ...card, display: "flex", flexDirection: "column", gap: 10 }}>
-            <span style={{ fontSize: "1.6rem" }}>{tool.icon || "🛠️"}</span>
-            <h3>{tool.title}</h3>
-            <p style={{ color: "#64748b", fontSize: "0.85rem", flex: 1 }}>{tool.desc}</p>
-            <strong>
-              ₹{getPrice ? getPrice(tool.price, tool.discount) : tool.price}
-              {Number(user?.trialsLeft) > 0 && " (Trial)"}
-            </strong>
-            <button type="button" className="btn-purple" onClick={() => onOpenTool?.(tool)}>
-              Open
-            </button>
-          </article>
-        ))}
+        <input
+          type="text"
+          placeholder="Search tools..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ flex: "1 1 240px", minWidth: 0 }}
+        />
+
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          {CATEGORIES.map((cat) => {
+            const isActive = category === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategory(cat.id)}
+                style={{
+                  border: isActive
+                    ? "1.5px solid #1d4ed8"
+                    : "1.5px solid #cbd5e1",
+                  background: isActive ? "#1d4ed8" : "#f8fafc",
+                  color: isActive ? "#ffffff" : "#1e293b",
+                  borderRadius: 10,
+                  padding: "8px 14px",
+                  minHeight: 40,
+                  fontSize: "0.8rem",
+                  fontWeight: 700,
+                }}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
+        </div>
       </section>
+
+      <section
+        className="tools-grid"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
+          gap: 14,
+        }}
+      >
+        {filteredTools.length === 0 ? (
+          <div className="panel muted" style={{ gridColumn: "1 / -1" }}>
+            Is filter me koi tool nahi mila.
+          </div>
+        ) : (
+          filteredTools.map((tool) => {
+            const finalPrice =
+              typeof getPrice === "function"
+                ? getPrice(tool.price, tool.discount)
+                : Number(tool.price) || 0;
+            const priceLabel =
+              user?.trialsLeft > 0
+                ? `₹${finalPrice} (Trial)`
+                : `₹${finalPrice}`;
+
+            return (
+              <article
+                key={tool.id}
+                className="panel tool-card"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  textAlign: "center",
+                  gap: 8,
+                }}
+              >
+                <div style={{ fontSize: "1.75rem", lineHeight: 1.1 }}>
+                  {tool.icon || "🛠️"}
+                </div>
+                <strong style={{ fontSize: "0.94rem", color: "#0f172a" }}>
+                  {tool.title}
+                </strong>
+                <p className="muted" style={{ fontSize: "0.76rem" }}>
+                  {tool.desc}
+                </p>
+                <div
+                  style={{
+                    fontSize: "0.84rem",
+                    fontWeight: 800,
+                    color: "#0f172a",
+                  }}
+                >
+                  {priceLabel}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenTool?.(tool)}
+                  style={{
+                    width: "100%",
+                    minHeight: 38,
+                    border: "none",
+                    borderRadius: 10,
+                    background: "#1d4ed8",
+                    color: "#ffffff",
+                    fontSize: "0.8rem",
+                    fontWeight: 800,
+                  }}
+                >
+                  Open
+                </button>
+              </article>
+            );
+          })
+        )}
+      </section>
+
+      {showExamBoard && <ExamUpdatesBoard isEditor />}
     </div>
   );
 }
