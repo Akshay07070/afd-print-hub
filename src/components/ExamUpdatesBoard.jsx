@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 
 const DB_URL =
-  "https://firebasedatabase.app";
+  "https://" +
+  "afdprinthub-default-rtdb.asia-southeast1." +
+  "firebasedatabase.app";
 
 const EMPTY_FORM = {
   id: "",
@@ -121,50 +123,49 @@ function isAllowedOfficialUrl(rawUrl) {
   }
 }
 
-function buildWhatsAppShareUrl(record, targetPhone = "") {
-  const heading =
-    record.section === "HallTicket"
-      ? "🎫 नवीन प्रवेशपत्र (Hall Ticket)"
-      : record.section === "Result"
-      ? "🏆 नवीन निकाल (Result)"
-      : "📢 नवीन भरती अपडेट";
-
-  const lines = [
-    `*${heading}*`,
-    `📌 *${record.title}*`,
-    `🏷️ विभाग: ${record.category || "-"}`,
-  ];
-  if (record.posts) lines.push(`👥 जागा / माहिती: ${record.posts}`);
-  if (record.qualification) lines.push(`🎓 पात्रता: ${record.qualification}`);
-  if (record.lastDate) {
-    lines.push(`📅 शेवटची तारीख: ${formatDateIN(record.lastDate)}`);
+function checkStoredPremium() {
+  try {
+    const rawUser = JSON.parse(localStorage.getItem("afd_v5_user") || "null");
+    if (rawUser && rawUser.activePlan) return true;
+  } catch {
+    // ignore storage parse error
   }
-  if (record.tag) lines.push(`🔖 स्थिती: ${record.tag}`);
-  lines.push(`🔗 अधिकृत लिंक: ${record.officialUrl}`);
+  return false;
+}
+
+function buildDigestWhatsAppUrl(rows, targetPhone = "") {
+  const lines = ["*📢 ताज्या भरती, प्रवेशपत्र व निकाल अपडेट्स*"];
+  rows.slice(0, 8).forEach((item, idx) => {
+    const datePart = item.lastDate
+      ? ` (अंतिम दिनांक: ${formatDateIN(item.lastDate)})`
+      : "";
+    lines.push(`${idx + 1}. *${item.title}*${datePart}\n🔗 ${item.officialUrl}`);
+  });
 
   const cleanDigits = String(targetPhone || "")
     .replace(/\D/g, "")
     .slice(-10);
   const recipient = cleanDigits.length === 10 ? `91${cleanDigits}` : "";
-  const query = new URLSearchParams({ text: lines.join("\n") }).toString();
+  const query = new URLSearchParams({ text: lines.join("\n\n") }).toString();
   const base = recipient
     ? ["https://wa.me", recipient].join("/")
     : "https://wa.me";
   return `${base}?${query}`;
 }
 
-export default function ExamUpdatesBoard({ isEditor = false }) {
+export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
   const [items, setItems] = useState(DEFAULT_UPDATES);
   const [selectedCat, setSelectedCat] = useState("All");
   const [searchText, setSearchText] = useState("");
   const [showForm, setShowForm] = useState(isEditor);
-  const [autoWhatsApp, setAutoWhatsApp] = useState(true);
   const [waNumber, setWaNumber] = useState(
     () => localStorage.getItem("afd_v5_exam_wa") || ""
   );
-  const [lastWaUrl, setLastWaUrl] = useState("");
   const [form, setForm] = useState(EMPTY_FORM);
   const [note, setNote] = useState("");
+
+  const hasPremium =
+    Boolean(isEditor) || Boolean(user?.activePlan) || checkStoredPremium();
 
   useEffect(() => {
     let alive = true;
@@ -217,13 +218,6 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
       createdAt: Date.now(),
     };
 
-    const waUrl = buildWhatsAppShareUrl(record, waNumber);
-    setLastWaUrl(waUrl);
-
-    if (autoWhatsApp) {
-      window.open(waUrl, "_blank", "noopener,noreferrer");
-    }
-
     setItems((prev) =>
       isEditing
         ? prev.map((row) => (row.id === recordId ? record : row))
@@ -232,8 +226,8 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
     setForm(EMPTY_FORM);
     setNote(
       isEditing
-        ? "Official update save hua aur WhatsApp message ready hai."
-        : "Update publish hua aur WhatsApp share khul gaya."
+        ? "Official update save ho gaya — upar WhatsApp button se share karein."
+        : "Naya update publish ho gaya — upar WhatsApp button se share karein."
     );
 
     try {
@@ -292,11 +286,25 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
     return catMatch && textMatch;
   };
 
-  const bhartiRows = items.filter((i) => i.section === "Bharti" && matches(i));
-  const hallTickets = items.filter(
-    (i) => i.section === "HallTicket" && matches(i)
-  );
-  const results = items.filter((i) => i.section === "Result" && matches(i));
+  const filteredAll = items.filter(matches);
+  const bhartiRows = filteredAll.filter((i) => i.section === "Bharti");
+  const hallTickets = filteredAll.filter((i) => i.section === "HallTicket");
+  const results = filteredAll.filter((i) => i.section === "Result");
+
+  const handleSingleWhatsAppSend = () => {
+    if (!hasPremium) {
+      setNote("WhatsApp share sirf Premium Plan users ke liye hai — pehle Premium buy karein.");
+      window.location.hash = "#premium";
+      return;
+    }
+    if (filteredAll.length === 0) {
+      setNote("Bhejne ke liye kam se kam 1 update hona chahiye.");
+      return;
+    }
+    const targetPhone = waNumber || user?.phone || "";
+    const waUrl = buildDigestWhatsAppUrl(filteredAll, targetPhone);
+    window.open(waUrl, "_blank", "noopener,noreferrer");
+  };
 
   return (
     <section className="panel stack">
@@ -338,6 +346,18 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
             <option value="Banking">Banking</option>
             <option value="Defence">Defence</option>
           </select>
+          <button
+            type="button"
+            className="adm-act-teal"
+            style={{
+              background: hasPremium ? "#16a34a" : "#64748b",
+            }}
+            onClick={handleSingleWhatsAppSend}
+          >
+            {hasPremium
+              ? "📲 WhatsApp par Bhejein"
+              : "🔒 WhatsApp (Premium)"}
+          </button>
           {isEditor && (
             <button
               type="button"
@@ -356,29 +376,9 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
       {note && (
         <div className="toast-bar">
           <span>{note}</span>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            {lastWaUrl && (
-              <a
-                href={lastWaUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  background: "#16a34a",
-                  color: "#ffffff",
-                  borderRadius: 8,
-                  padding: "4px 10px",
-                  fontSize: "0.75rem",
-                  fontWeight: 800,
-                  textDecoration: "none",
-                }}
-              >
-                WhatsApp Bhejein
-              </a>
-            )}
-            <button type="button" onClick={() => setNote("")}>
-              ×
-            </button>
-          </div>
+          <button type="button" onClick={() => setNote("")}>
+            ×
+          </button>
         </div>
       )}
 
@@ -479,7 +479,7 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
             />
           </label>
           <label>
-            WhatsApp Number (Optional — khali rakhne par group/contact picker khulega)
+            Default WhatsApp Number (Optional — khali rakhne par group picker khulega)
             <input
               type="tel"
               maxLength={12}
@@ -492,26 +492,8 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
               }}
             />
           </label>
-          <label
-            style={{
-              gridColumn: "1 / -1",
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={autoWhatsApp}
-              onChange={(e) => setAutoWhatsApp(e.target.checked)}
-              style={{ width: 18, height: 18, minHeight: 18 }}
-            />
-            Publish karte hi seedha WhatsApp kholein
-          </label>
           <button type="submit" className="sdesk-btn-primary">
-            {form.id
-              ? "💾 Save & WhatsApp Share"
-              : "💾 Publish & Send to WhatsApp"}
+            {form.id ? "💾 Update Save Karein" : "💾 Publish Official Update"}
           </button>
         </form>
       )}
@@ -530,13 +512,13 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
               <tr>
                 <th>BHARTI / POST</th>
                 <th>LAST DATE</th>
-                <th>SHARE{isEditor ? " / ACTION" : ""}</th>
+                {isEditor && <th>ACTION</th>}
               </tr>
             </thead>
             <tbody>
               {bhartiRows.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="muted">
+                  <td colSpan={isEditor ? 3 : 2} className="muted">
                     Is filter me koi update nahi mila.
                   </td>
                 </tr>
@@ -606,42 +588,26 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
                         </div>
                       )}
                     </td>
-                    <td>
-                      <div className="adm-user-actions">
-                        <a
-                          href={buildWhatsAppShareUrl(row, waNumber)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="adm-act-teal"
-                          style={{
-                            textDecoration: "none",
-                            background: "#16a34a",
-                            display: "inline-flex",
-                            alignItems: "center",
-                          }}
-                        >
-                          WhatsApp
-                        </a>
-                        {isEditor && (
-                          <>
-                            <button
-                              type="button"
-                              className="adm-act-amber"
-                              onClick={() => handleEditStart(row)}
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              className="adm-act-red"
-                              onClick={() => handleDelete(row.id)}
-                            >
-                              Delete
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
+                    {isEditor && (
+                      <td>
+                        <div className="adm-user-actions">
+                          <button
+                            type="button"
+                            className="adm-act-amber"
+                            onClick={() => handleEditStart(row)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-act-red"
+                            onClick={() => handleDelete(row.id)}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -701,40 +667,24 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
                   >
                     » {ht.title}
                   </a>
-                  <div style={{ display: "flex", gap: 4 }}>
-                    <a
-                      href={buildWhatsAppShareUrl(ht, waNumber)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="adm-act-teal"
-                      style={{
-                        textDecoration: "none",
-                        background: "#16a34a",
-                        display: "inline-flex",
-                        alignItems: "center",
-                      }}
-                    >
-                      WA
-                    </a>
-                    {isEditor && (
-                      <>
-                        <button
-                          type="button"
-                          className="adm-act-amber"
-                          onClick={() => handleEditStart(ht)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="adm-act-red"
-                          onClick={() => handleDelete(ht.id)}
-                        >
-                          ×
-                        </button>
-                      </>
-                    )}
-                  </div>
+                  {isEditor && (
+                    <div style={{ display: "flex", gap: 4 }}>
+                      <button
+                        type="button"
+                        className="adm-act-amber"
+                        onClick={() => handleEditStart(ht)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-act-red"
+                        onClick={() => handleDelete(ht.id)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -791,40 +741,24 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
                   >
                     » {resItem.title}
                   </a>
-                  <div style={{ display: "flex", gap: 4 }}>
-                    <a
-                      href={buildWhatsAppShareUrl(resItem, waNumber)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="adm-act-teal"
-                      style={{
-                        textDecoration: "none",
-                        background: "#16a34a",
-                        display: "inline-flex",
-                        alignItems: "center",
-                      }}
-                    >
-                      WA
-                    </a>
-                    {isEditor && (
-                      <>
-                        <button
-                          type="button"
-                          className="adm-act-amber"
-                          onClick={() => handleEditStart(resItem)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="adm-act-red"
-                          onClick={() => handleDelete(resItem.id)}
-                        >
-                          ×
-                        </button>
-                      </>
-                    )}
-                  </div>
+                  {isEditor && (
+                    <div style={{ display: "flex", gap: 4 }}>
+                      <button
+                        type="button"
+                        className="adm-act-amber"
+                        onClick={() => handleEditStart(resItem)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-act-red"
+                        onClick={() => handleDelete(resItem.id)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
