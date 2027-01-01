@@ -1,5 +1,7 @@
 import ExamUpdatesBoard from "./ExamUpdatesBoard";
 import { useEffect, useState } from "react";
+import { downloadCsv } from "../utils/csvExport";
+import { hashSecret, verifySecret } from "../utils/security";
 
 const ADMIN_TABS = [
   { id: "overview", label: "📊 Overview" },
@@ -284,14 +286,15 @@ export default function AdminPanel({
     };
   }, [isUnlocked]);
 
-  const handleUnlock = (e) => {
+  const handleUnlock = async (e) => {
     e.preventDefault();
     const entered = pinInput.trim();
     if (!entered) {
       setPinError("Kripya Admin PIN ya Password daalein.");
       return;
     }
-    if (entered !== adminPin) {
+    const ok = await verifySecret(entered, adminPin, "afd-admin");
+    if (!ok) {
       setPinError("Galat Admin PIN / Password hai. Dobara try karein.");
       return;
     }
@@ -524,7 +527,7 @@ export default function AdminPanel({
     setToast(`${target.name} (${clean}) permanently delete ho gaya.`);
   };
 
-  const handleSaveSettings = (e) => {
+  const handleSaveSettings = async (e) => {
     e.preventDefault();
     setSettings({ ...draftSettings });
     const nextPin = newPinDraft.trim();
@@ -533,10 +536,11 @@ export default function AdminPanel({
         setToast("Naya Admin PIN kam se kam 4 characters ka rakhein.");
         return;
       }
-      localStorage.setItem(ADMIN_PIN_STORAGE_KEY, nextPin);
-      setAdminPin(nextPin);
+      const hashed = await hashSecret(nextPin, "afd-admin");
+      localStorage.setItem(ADMIN_PIN_STORAGE_KEY, hashed);
+      setAdminPin(hashed);
       setNewPinDraft("");
-      setToast("Shop settings aur naya Admin PIN save ho gaye.");
+      setToast("Shop settings aur naya Admin PIN securely save ho gaye.");
       return;
     }
     setToast("Shop & License settings save ho gayi.");
@@ -1207,13 +1211,40 @@ export default function AdminPanel({
                 <h3 className="adm-card-title" style={{ margin: 0 }}>
                   🖨️ Recent Print Orders ({orders.length})
                 </h3>
-                <button
-                  type="button"
-                  className="adm-act-teal"
-                  onClick={() => selectSection("queue")}
-                >
-                  Open Queue
-                </button>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {orders.length > 0 && (
+                    <button
+                      type="button"
+                      className="pay-copy-btn"
+                      onClick={() => {
+                        downloadCsv(
+                          `afd-all-orders-${new Date().toISOString().slice(0, 10)}.csv`,
+                          ["Token", "File", "Shop", "Pages", "Copies", "Payment", "Status", "Time"],
+                          orders.map((o) => [
+                            o.tokenNo || "",
+                            o.fileName || "",
+                            o.shopName || "",
+                            o.pages || 1,
+                            o.copies || 1,
+                            o.paymentLabel || "",
+                            o.status || "Pending",
+                            o.time || "",
+                          ])
+                        );
+                        setToast("Orders CSV export ho gayi.");
+                      }}
+                    >
+                      📊 Export CSV
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="adm-act-teal"
+                    onClick={() => selectSection("queue")}
+                  >
+                    Open Queue
+                  </button>
+                </div>
               </div>
               {orders.length === 0 ? (
                 <p className="muted">Abhi koi print order queue me nahi hai.</p>
@@ -1260,13 +1291,38 @@ export default function AdminPanel({
               <h3 className="adm-card-title" style={{ margin: 0 }}>
                 👥 Users &amp; Shops ({filteredUsers.length})
               </h3>
-              <input
-                type="search"
-                placeholder="Search name, phone, dukan..."
-                value={userQuery}
-                onChange={(e) => setUserQuery(e.target.value)}
-                style={{ flex: "1 1 210px", maxWidth: 300, minHeight: 38 }}
-              />
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", flex: "1 1 260px", justifyContent: "flex-end" }}>
+                <input
+                  type="search"
+                  placeholder="Search name, phone, dukan..."
+                  value={userQuery}
+                  onChange={(e) => setUserQuery(e.target.value)}
+                  style={{ flex: "1 1 200px", maxWidth: 280, minHeight: 38 }}
+                />
+                {filteredUsers.length > 0 && (
+                  <button
+                    type="button"
+                    className="pay-copy-btn"
+                    onClick={() => {
+                      downloadCsv(
+                        `afd-users-${new Date().toISOString().slice(0, 10)}.csv`,
+                        ["Name", "Phone", "Shop Name", "Wallet (INR)", "Trials Used", "Plan"],
+                        filteredUsers.map((u) => [
+                          u.name || "",
+                          u.phone || "",
+                          u.shopName || "",
+                          Number(u.wallet) || 0,
+                          Number(u.trialsUsed) || 0,
+                          u.activePlan?.name || "Free",
+                        ])
+                      );
+                      setToast("Users CSV export ho gayi.");
+                    }}
+                  >
+                    📊 Export CSV
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="adm-table-wrap">

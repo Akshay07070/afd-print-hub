@@ -26,17 +26,17 @@ export default function CustomerAuth({
     setLoginError?.("");
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setResetMsg("");
 
     if (mode === "login") {
-      onLogin?.({ phone: loginPhone, password });
+      await onLogin?.({ phone: loginPhone, password });
       return;
     }
 
     if (mode === "register") {
-      onRegister?.({
+      await onRegister?.({
         name: loginName,
         phone: loginPhone,
         password,
@@ -60,7 +60,7 @@ export default function CustomerAuth({
     }
 
     if (typeof onResetPassword === "function") {
-      const ok = onResetPassword({ phone: cleanPhone, newPassword: password });
+      const ok = await onResetPassword({ phone: cleanPhone, newPassword: password });
       if (ok !== false) {
         setLoginError?.("");
         setResetMsg("Password update ho gaya. Ab naye password se login karein.");

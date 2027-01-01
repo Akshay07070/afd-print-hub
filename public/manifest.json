@@ -1,0 +1,17 @@
+{
+  "name": "AFD Cyber Cafe & Print Hub",
+  "short_name": "AFD Print Hub",
+  "description": "Fast self-service QR printing, ID Card A4 maker, passport photo tools, PDF utilities, and exam updates.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

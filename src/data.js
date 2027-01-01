@@ -51,9 +51,9 @@ export const CATEGORIES = [
 ];
 
 export const INITIAL_TOOLS = [
-  { id: "photoSign", icon: "🪪", title: "Photo + Signature Merger", desc: "Combine passport photo & signature in one sheet", price: 30, category: "exam", trial: true, enabled: false },
-  { id: "multiId", icon: "📋", title: "Multi-ID Card A4 Sheet", desc: "Place multiple ID cards on single A4 sheet", price: 40, category: "idcard", trial: true, enabled: false },
-  { id: "docScanner", icon: "📑", title: "Document Scanner", desc: "Clean high-contrast scan enhancement", price: 15, category: "pdf", trial: true, enabled: false },
+  { id: "photoSign", icon: "🪪", title: "Photo + Signature Merger", desc: "Combine passport photo & signature in one sheet", price: 30, category: "exam", trial: true, enabled: true },
+  { id: "multiId", icon: "📋", title: "Multi-ID Card A4 Sheet", desc: "Place multiple ID cards on single A4 sheet", price: 40, category: "idcard", trial: true, enabled: true },
+  { id: "docScanner", icon: "📑", title: "Document Scanner", desc: "Clean high-contrast scan enhancement", price: 15, category: "pdf", trial: true, enabled: true },
   { id: "passport", icon: "📷", title: "12 Photos (4x6)", desc: "Passport photo sheet 3x4 clean grid", price: 50, category: "photo", trial: true, enabled: true },
   { id: "passport6", icon: "🖼️", title: "6 Photos (4x6)", desc: "6 passport photos on 4x6 sheet", price: 30, category: "photo", trial: true, enabled: true },
   { id: "crop", icon: "✂️", title: "Crop Image", desc: "Crop photo freely or fixed ratio", price: 10, category: "photo", trial: true, enabled: true },

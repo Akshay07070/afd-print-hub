@@ -24,3 +24,6 @@ dist-ssr
 *.sw?
 
 .env
+hostinger-build.zip
+coverage
+

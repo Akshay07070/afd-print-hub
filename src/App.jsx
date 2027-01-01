@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import {
   CONFIG,
   INITIAL_PLANS,
@@ -7,7 +7,6 @@ import {
   INITIAL_USERS,
   readStore,
 } from "./data";
-import { runTool } from "./utils/toolProcessor";
 import { saveOrderFile } from "./utils/orderFilesDb";
 import {
   deduplicateOrders,
@@ -17,25 +16,40 @@ import {
   updateCloudOrder,
   updateCloudPlanStatus,
 } from "./utils/cloudBridge";
-import AdminPanel from "./components/AdminPanel";
+import { hashSecret, isHashedSecret, verifySecret } from "./utils/security";
+import {
+  SUPPORTED_LANGS,
+  getStoredLang,
+  setStoredLang,
+  t as tr,
+} from "./utils/i18n";
 import CustomerAuth from "./components/CustomerAuth";
-import QrPrintPage from "./components/QrPrintPage";
-import TokenDisplayScreen from "./components/TokenDisplayScreen";
-import ShopDeskSection from "./components/ShopDeskSection";
 import ToolsSection from "./components/ToolsSection";
-import IdCardA4Maker from "./components/IdCardA4Maker";
-import WalletSection from "./components/WalletSection";
-import PremiumSection from "./components/PremiumSection";
-import ToolWorkbenchModal from "./components/ToolWorkbenchModal";
 import "./App.css";
 import "./theme.css";
 
-const NAV_ITEMS = [
-  { id: "tools", label: "🏠 Home" },
-  { id: "idcard", label: "🪪 ID Card A4" },
-  { id: "shop", label: "🏪 My Shop & QR" },
-  { id: "wallet", label: "💳 My Wallet" },
-  { id: "premium", label: "✨ Premium Plans" },
+const AdminPanel = lazy(() => import("./components/AdminPanel"));
+const QrPrintPage = lazy(() => import("./components/QrPrintPage"));
+const TokenDisplayScreen = lazy(() => import("./components/TokenDisplayScreen"));
+const ShopDeskSection = lazy(() => import("./components/ShopDeskSection"));
+const IdCardA4Maker = lazy(() => import("./components/IdCardA4Maker"));
+const WalletSection = lazy(() => import("./components/WalletSection"));
+const PremiumSection = lazy(() => import("./components/PremiumSection"));
+const ToolWorkbenchModal = lazy(() => import("./components/ToolWorkbenchModal"));
+
+const ROUTE_FALLBACK = (
+  <div className="panel" style={{ padding: 28, textAlign: "center", margin: 16 }}>
+    Loading...
+  </div>
+);
+const CURRENT_YEAR = new Date().getFullYear();
+
+const NAV_IDS = [
+  { id: "tools", key: "navHome" },
+  { id: "idcard", key: "navIdCard" },
+  { id: "shop", key: "navShop" },
+  { id: "wallet", key: "navWallet" },
+  { id: "premium", key: "navPremium" },
 ];
 
 const FALLBACK_DB_URL =
@@ -110,7 +124,20 @@ export default function App() {
   const isQrPrint = window.location.pathname.startsWith("/qr-print");
   const isDisplay = window.location.pathname.startsWith("/display");
 
-  const [tab, setTab] = useState("home");
+  const [tab, setTab] = useState(() => {
+    const validTabs = ["home", "tools", "idcard", "shop", "wallet", "premium"];
+    const hashTab = window.location.hash.replace("#", "").split("/")[0];
+    return validTabs.includes(hashTab) ? hashTab : "home";
+  });
+  const [lang, setLang] = useState(() => getStoredLang());
+  const NAV_ITEMS = NAV_IDS.map((item) => ({
+    id: item.id,
+    label: tr(lang, item.key),
+  }));
+  const handleChangeLang = (nextLang) => {
+    const saved = setStoredLang(nextLang);
+    setLang(saved);
+  };
   const [menuOpen, setMenuOpen] = useState(false);
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
@@ -218,7 +245,6 @@ export default function App() {
     const validTabs = ["home", "tools", "idcard", "shop", "wallet", "premium"];
     const hashTab = window.location.hash.replace("#", "").split("/")[0];
     const startTab = validTabs.includes(hashTab) ? hashTab : "home";
-    setTab(startTab);
     window.history.replaceState(
       { afdTab: startTab, afdToolId: null },
       "",
@@ -454,7 +480,7 @@ export default function App() {
     );
   }
 
-  function handleCustomerLogin({ phone, password }) {
+  async function handleCustomerLogin({ phone, password }) {
     const cleanPhone = String(phone || "").replace(/\D/g, "");
     if (cleanPhone.length !== 10) {
       setLoginError("Kripya valid 10-digit mobile number daalein.");
@@ -471,9 +497,22 @@ export default function App() {
       return;
     }
 
-    if (existing.password && existing.password !== password) {
-      setLoginError("Galat password hai. Dobara check karein.");
-      return;
+    if (existing.password) {
+      const ok = await verifySecret(password, existing.password, cleanPhone);
+      if (!ok) {
+        setLoginError("Galat password hai. Dobara check karein.");
+        return;
+      }
+      if (!isHashedSecret(existing.password)) {
+        const migratedHash = await hashSecret(password, cleanPhone);
+        setManagedUsers((prev) =>
+          prev.map((u) =>
+            String(u.phone || "").replace(/\D/g, "") === cleanPhone
+              ? { ...u, password: migratedHash }
+              : u
+          )
+        );
+      }
     }
 
     setLoginError("");
@@ -498,7 +537,7 @@ export default function App() {
     setToast(`Welcome back, ${existing.name}!`);
   }
 
-  function handleCustomerRegister({ name, phone, password, confirmPassword }) {
+  async function handleCustomerRegister({ name, phone, password, confirmPassword }) {
     const cleanName = String(name || "").trim();
     const cleanPhone = String(phone || "").replace(/\D/g, "");
     if (cleanName.length < 2) {
@@ -528,11 +567,12 @@ export default function App() {
       return;
     }
 
+    const passwordHash = await hashSecret(password, cleanPhone);
     const newRecord = {
       id: `u-${Date.now()}`,
       name: cleanName,
       phone: cleanPhone,
-      password,
+      password: passwordHash,
       shopName: `${cleanName} Print Center`,
       upiId: "",
       bwRate: 2,
@@ -563,7 +603,7 @@ export default function App() {
     setToast(`Account ban gaya! Welcome, ${cleanName} (2 Free Trials mile).`);
   }
 
-  function handleResetPassword({ phone, newPassword }) {
+  async function handleResetPassword({ phone, newPassword }) {
     const cleanPhone = String(phone || "").replace(/\D/g, "");
     const exists = managedUsers.some(
       (u) => String(u.phone || "").replace(/\D/g, "") === cleanPhone
@@ -572,10 +612,11 @@ export default function App() {
       setLoginError("Ye mobile number registered nahi hai.");
       return false;
     }
+    const passwordHash = await hashSecret(newPassword, cleanPhone);
     setManagedUsers((prev) =>
       prev.map((u) =>
         String(u.phone || "").replace(/\D/g, "") === cleanPhone
-          ? { ...u, password: newPassword }
+          ? { ...u, password: passwordHash }
           : u
       )
     );
@@ -607,6 +648,7 @@ export default function App() {
         paymentLabel = `UPI ₹${price} (UTR: ${cleanUtr})`;
       }
 
+      const { runTool } = await import("./utils/toolProcessor");
       const res = await runTool(activeTool.id, files, {
         cropRatio,
         customCrop,
@@ -806,10 +848,12 @@ export default function App() {
 
   if (isDisplay) {
     return (
-      <TokenDisplayScreen
-        shopName={user.shopName || settings.shopName}
-        orders={orders}
-      />
+      <Suspense fallback={ROUTE_FALLBACK}>
+        <TokenDisplayScreen
+          shopName={user.shopName || settings.shopName}
+          orders={orders}
+        />
+      </Suspense>
     );
   }
 
@@ -844,47 +888,51 @@ export default function App() {
       )}&cu=INR&tn=${encodeURIComponent(note)}`;
 
     return (
-      <QrPrintPage
-        settings={qrSettings}
-        activeUpiId={effectiveUpi}
-        buildUpiUrl={buildQrPrintUpiUrl}
-        onAddQrOrder={(order) => {
-          const fullOrder = {
-            ...order,
-            shopName: effectiveShop,
-            ownerPhone: paramOwner || ownerRecord?.phone || "",
-            createdAt: order.createdAt || Date.now(),
-          };
-          setOrders((prev) => deduplicateOrders([fullOrder, ...prev]));
-        }}
-      />
+      <Suspense fallback={ROUTE_FALLBACK}>
+        <QrPrintPage
+          settings={qrSettings}
+          activeUpiId={effectiveUpi}
+          buildUpiUrl={buildQrPrintUpiUrl}
+          onAddQrOrder={(order) => {
+            const fullOrder = {
+              ...order,
+              shopName: effectiveShop,
+              ownerPhone: paramOwner || ownerRecord?.phone || "",
+              createdAt: order.createdAt || Date.now(),
+            };
+            setOrders((prev) => deduplicateOrders([fullOrder, ...prev]));
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (isAdmin) {
     return (
-      <AdminPanel
-        settings={settings}
-        setSettings={setSettings}
-        draftSettings={draftSettings}
-        setDraftSettings={setDraftSettings}
-        tools={tools}
-        setTools={setTools}
-        plans={plans}
-        setPlans={setPlans}
-        orders={orders}
-        setOrders={setOrdersSynced}
-        managedUsers={managedUsers}
-        setManagedUsers={setManagedUsers}
-        user={user}
-        setUser={setUser}
-        topupRequests={topupRequests}
-        onApproveTopup={handleApproveTopup}
-        onRejectTopup={handleRejectTopup}
-        planRequests={planRequests}
-        onApprovePlan={handleApprovePlan}
-        onRejectPlan={handleRejectPlan}
-      />
+      <Suspense fallback={ROUTE_FALLBACK}>
+        <AdminPanel
+          settings={settings}
+          setSettings={setSettings}
+          draftSettings={draftSettings}
+          setDraftSettings={setDraftSettings}
+          tools={tools}
+          setTools={setTools}
+          plans={plans}
+          setPlans={setPlans}
+          orders={orders}
+          setOrders={setOrdersSynced}
+          managedUsers={managedUsers}
+          setManagedUsers={setManagedUsers}
+          user={user}
+          setUser={setUser}
+          topupRequests={topupRequests}
+          onApproveTopup={handleApproveTopup}
+          onRejectTopup={handleRejectTopup}
+          planRequests={planRequests}
+          onApprovePlan={handleApprovePlan}
+          onRejectPlan={handleRejectPlan}
+        />
+      </Suspense>
     );
   }
 
@@ -955,6 +1003,37 @@ export default function App() {
         </div>
 
         <div className="top-actions">
+          <div
+            role="group"
+            aria-label="Language switcher"
+            style={{
+              display: "inline-flex",
+              background: "rgba(255,255,255,0.12)",
+              borderRadius: 999,
+              padding: 2,
+              border: "1px solid rgba(255,255,255,0.22)",
+            }}
+          >
+            {SUPPORTED_LANGS.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => handleChangeLang(l.id)}
+                style={{
+                  border: "none",
+                  borderRadius: 999,
+                  padding: "4px 9px",
+                  minHeight: "auto",
+                  fontSize: "0.7rem",
+                  fontWeight: 800,
+                  background: lang === l.id ? "#ffffff" : "transparent",
+                  color: lang === l.id ? "#042a34" : "#f8fafc",
+                }}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             className="btn-amber"
@@ -979,7 +1058,7 @@ export default function App() {
               setIsCustomerLoggedIn(false);
             }}
           >
-            Logout
+            {tr(lang, "logout")}
           </button>
         </div>
       </header>
@@ -1178,46 +1257,54 @@ export default function App() {
         )}
 
         {tab === "idcard" && (
-          <IdCardA4Maker shopName={user.shopName || settings.shopName} />
+          <Suspense fallback={ROUTE_FALLBACK}>
+            <IdCardA4Maker shopName={user.shopName || settings.shopName} />
+          </Suspense>
         )}
 
         {tab === "shop" && (
-          <ShopDeskSection
-            user={user}
-            defaultShopName={settings.shopName}
-            defaultUpiId={activeUpiId}
-            orders={orders}
-            setOrders={setOrdersSynced}
-            onSaveShopProfile={handleSaveShopProfile}
-            onOpenPremium={() => goToTab("premium")}
-          />
+          <Suspense fallback={ROUTE_FALLBACK}>
+            <ShopDeskSection
+              user={user}
+              defaultShopName={settings.shopName}
+              defaultUpiId={activeUpiId}
+              orders={orders}
+              setOrders={setOrdersSynced}
+              onSaveShopProfile={handleSaveShopProfile}
+              onOpenPremium={() => goToTab("premium")}
+            />
+          </Suspense>
         )}
 
         {tab === "wallet" && (
-          <WalletSection
-            user={user}
-            topupAmount={topupAmount}
-            setTopupAmount={setTopupAmount}
-            safeTopup={safeTopup}
-            activeUpiId={activeUpiId}
-            buildUpiUrl={buildUpiUrl}
-            walletUtr={walletUtr}
-            setWalletUtr={setWalletUtr}
-            walletLogs={walletLogs.filter((l) => l.phone === user.phone)}
-            onSubmitTopupRequest={handleSubmitTopupRequest}
-            onCopyUpi={handleCopyUpi}
-          />
+          <Suspense fallback={ROUTE_FALLBACK}>
+            <WalletSection
+              user={user}
+              topupAmount={topupAmount}
+              setTopupAmount={setTopupAmount}
+              safeTopup={safeTopup}
+              activeUpiId={activeUpiId}
+              buildUpiUrl={buildUpiUrl}
+              walletUtr={walletUtr}
+              setWalletUtr={setWalletUtr}
+              walletLogs={walletLogs.filter((l) => l.phone === user.phone)}
+              onSubmitTopupRequest={handleSubmitTopupRequest}
+              onCopyUpi={handleCopyUpi}
+            />
+          </Suspense>
         )}
 
         {tab === "premium" && (
-          <PremiumSection
-            plans={plans}
-            activePlan={user.activePlan}
-            activeUpiId={activeUpiId}
-            buildUpiUrl={buildUpiUrl}
-            onCopyUpi={handleCopyUpi}
-            onSubmitPlanRequest={handleSubmitPlanRequest}
-          />
+          <Suspense fallback={ROUTE_FALLBACK}>
+            <PremiumSection
+              plans={plans}
+              activePlan={user.activePlan}
+              activeUpiId={activeUpiId}
+              buildUpiUrl={buildUpiUrl}
+              onCopyUpi={handleCopyUpi}
+              onSubmitPlanRequest={handleSubmitPlanRequest}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -1381,54 +1468,58 @@ export default function App() {
                 whiteSpace: "nowrap",
               }}
             >
-              © {new Date().getFullYear()} {settings.shopName}
+              © {CURRENT_YEAR} {settings.shopName}
             </span>
           </div>
         </div>
       </footer>
 
-      <ToolWorkbenchModal
-        activeTool={activeTool}
-        onClose={() => {
-          if (window.history.state?.afdToolId) {
-            window.history.back();
-          } else {
-            setActiveTool(null);
-          }
-        }}
-        onSubmit={handleGenerate}
-        panMode={panMode}
-        setPanMode={setPanMode}
-        files={files}
-        setFiles={setFiles}
-        setOutput={setOutput}
-        cropRatio={cropRatio}
-        setCropRatio={setCropRatio}
-        setCustomCrop={setCustomCrop}
-        width={width}
-        setWidth={setWidth}
-        height={height}
-        setHeight={setHeight}
-        quality={quality}
-        setQuality={setQuality}
-        passportOpts={passportOpts}
-        setPassportOpts={setPassportOpts}
-        compressOpts={compressOpts}
-        setCompressOpts={setCompressOpts}
-        payUsing={payUsing}
-        setPayUsing={setPayUsing}
-        setModalErr={setModalErr}
-        user={user}
-        getPrice={getPrice}
-        activeUpiId={activeUpiId}
-        buildUpiUrl={buildUpiUrl}
-        utrRef={utrRef}
-        setUtrRef={setUtrRef}
-        onCopyUpi={handleCopyUpi}
-        modalErr={modalErr}
-        busy={busy}
-        output={output}
-      />
+      {activeTool && (
+        <Suspense fallback={null}>
+          <ToolWorkbenchModal
+            activeTool={activeTool}
+            onClose={() => {
+              if (window.history.state?.afdToolId) {
+                window.history.back();
+              } else {
+                setActiveTool(null);
+              }
+            }}
+            onSubmit={handleGenerate}
+            panMode={panMode}
+            setPanMode={setPanMode}
+            files={files}
+            setFiles={setFiles}
+            setOutput={setOutput}
+            cropRatio={cropRatio}
+            setCropRatio={setCropRatio}
+            setCustomCrop={setCustomCrop}
+            width={width}
+            setWidth={setWidth}
+            height={height}
+            setHeight={setHeight}
+            quality={quality}
+            setQuality={setQuality}
+            passportOpts={passportOpts}
+            setPassportOpts={setPassportOpts}
+            compressOpts={compressOpts}
+            setCompressOpts={setCompressOpts}
+            payUsing={payUsing}
+            setPayUsing={setPayUsing}
+            setModalErr={setModalErr}
+            user={user}
+            getPrice={getPrice}
+            activeUpiId={activeUpiId}
+            buildUpiUrl={buildUpiUrl}
+            utrRef={utrRef}
+            setUtrRef={setUtrRef}
+            onCopyUpi={handleCopyUpi}
+            modalErr={modalErr}
+            busy={busy}
+            output={output}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

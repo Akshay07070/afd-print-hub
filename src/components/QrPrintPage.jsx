@@ -1,10 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PDFDocument } from "pdf-lib";
 import { QRCodeSVG } from "qrcode.react";
 import { saveOrderFile } from "../utils/orderFilesDb";
-import { pushCloudPrintOrder } from "../utils/cloudBridge";
+import {
+  fetchCloudOrderStatus,
+  pushCloudPrintOrder,
+} from "../utils/cloudBridge";
+import {
+  PAPER_SIZES,
+  calculateBatchPrintTotal,
+  calculateFilePrintAmount,
+  parsePageRange,
+} from "../utils/billing";
 
 const makeFileKey = (f) => `${f.name}-${f.size}-${f.lastModified}`;
+
+const STATUS_BADGE = {
+  Pending: { bg: "#fef3c7", color: "#92400e", label: "⏳ Pending" },
+  Printing: { bg: "#dbeafe", color: "#1e40af", label: "🖨️ Printing" },
+  Completed: { bg: "#dcfce7", color: "#166534", label: "✅ Ready / Done" },
+};
 
 export default function QrPrintPage({
   settings,
@@ -14,43 +29,92 @@ export default function QrPrintPage({
 }) {
   const fileInputRef = useRef(null);
 
+  const initialTrackParams = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    const trackId = params.get("track") || "";
+    const owner = String(params.get("owner") || "")
+      .replace(/\D/g, "")
+      .slice(-10);
+    return { trackId, owner };
+  }, []);
+
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [filePagesMap, setFilePagesMap] = useState({});
   const [colorMode, setColorMode] = useState("bw");
   const [sideMode, setSideMode] = useState("single");
+  const [paperSize, setPaperSize] = useState("A4");
+  const [orientation, setOrientation] = useState("portrait");
+  const [pageRange, setPageRange] = useState("");
   const [pages, setPages] = useState(1);
   const [copies, setCopies] = useState(1);
   const [payMethod, setPayMethod] = useState("cash");
   const [utr, setUtr] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [sentBatch, setSentBatch] = useState(null);
+  const [sentBatch, setSentBatch] = useState(() =>
+    initialTrackParams.trackId
+      ? {
+          tokens: [
+            {
+              orderId: initialTrackParams.trackId,
+              tokenNo: "LIVE",
+              fileName: initialTrackParams.trackId,
+              status: "Pending",
+            },
+          ],
+          ownerPhone: initialTrackParams.owner || "default",
+          totalAmount: 0,
+          payMethod: "cash",
+          isDirectTrack: true,
+        }
+      : null
+  );
+  const [liveStatuses, setLiveStatuses] = useState({});
 
   const bwRate = Math.max(1, Number(settings?.bwRate) || 2);
   const colorRate = Math.max(1, Number(settings?.colorRate) || 10);
-  const unitRate = colorMode === "color" ? colorRate : bwRate;
-
   const safePages = Math.max(1, Number(pages) || 1);
   const safeCopies = Math.max(1, Number(copies) || 1);
-  const effectiveSides = sideMode === "double" ? 2 : 1;
-  const getBillablePages = (count) =>
-    sideMode === "double" ? Math.ceil(count / effectiveSides) : count;
   const fileCount = Math.max(1, selectedFiles.length);
+
+  // Single-file custom page range parsing (e.g. "1-3, 5")
+  const singleRangeResult = useMemo(() => {
+    if (selectedFiles.length > 1) return { valid: true, count: safePages };
+    return parsePageRange(pageRange, safePages);
+  }, [pageRange, safePages, selectedFiles.length]);
 
   const perFileDetails = selectedFiles.map((f) => {
     const key = makeFileKey(f);
     const detectedPages =
       selectedFiles.length === 1
-        ? safePages
+        ? singleRangeResult.valid
+          ? singleRangeResult.count
+          : safePages
         : Math.max(1, Number(filePagesMap[key]) || 1);
-    const amount = getBillablePages(detectedPages) * safeCopies * unitRate;
+    const amount = calculateFilePrintAmount({
+      pages: detectedPages,
+      copies: safeCopies,
+      colorMode,
+      sideMode,
+      paperSize,
+      bwRate,
+      colorRate,
+    });
     return { key, pages: detectedPages, amount };
   });
 
   const totalAmount =
     selectedFiles.length > 0
-      ? perFileDetails.reduce((sum, item) => sum + item.amount, 0)
-      : getBillablePages(safePages) * safeCopies * unitRate;
+      ? calculateBatchPrintTotal(perFileDetails)
+      : calculateFilePrintAmount({
+          pages: singleRangeResult.valid ? singleRangeResult.count : safePages,
+          copies: safeCopies,
+          colorMode,
+          sideMode,
+          paperSize,
+          bwRate,
+          colorRate,
+        });
 
   const upiUrl =
     typeof buildUpiUrl === "function"
@@ -110,6 +174,39 @@ export default function QrPrintPage({
     };
   }, [selectedFiles]);
 
+  // Live status polling for submitted or directly tracked orders
+  useEffect(() => {
+    if (!sentBatch?.tokens?.length) return undefined;
+    let active = true;
+    const poll = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      const updates = await Promise.all(
+        sentBatch.tokens.map(async (tok) => {
+          if (!tok.orderId) return null;
+          const info = await fetchCloudOrderStatus(
+            tok.orderId,
+            sentBatch.ownerPhone
+          );
+          return info ? [tok.orderId, info] : null;
+        })
+      );
+      if (!active) return;
+      setLiveStatuses((prev) => {
+        const next = { ...prev };
+        for (const entry of updates) {
+          if (entry) next[entry[0]] = entry[1];
+        }
+        return next;
+      });
+    };
+    poll();
+    const timer = setInterval(poll, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [sentBatch]);
+
   const handleRemoveFile = (key) => {
     setSelectedFiles((prev) => prev.filter((f) => makeFileKey(f) !== key));
     setFilePagesMap((prev) => {
@@ -126,6 +223,11 @@ export default function QrPrintPage({
 
     if (!selectedFiles.length) {
       setError("Kripya kam se kam 1 PDF, JPG ya PNG file chunein.");
+      return;
+    }
+
+    if (selectedFiles.length === 1 && !singleRangeResult.valid) {
+      setError(singleRangeResult.error || "Invalid page range.");
       return;
     }
 
@@ -149,6 +251,10 @@ export default function QrPrintPage({
     try {
       const batchStamp = Date.now();
       const baseTokenNum = Number(String(batchStamp).slice(-3));
+      const rangeNote =
+        selectedFiles.length === 1 && pageRange.trim()
+          ? ` • p.${pageRange.trim()}`
+          : "";
 
       const createdTokens = await Promise.all(
         selectedFiles.map(async (rawFile, i) => {
@@ -162,7 +268,7 @@ export default function QrPrintPage({
             rawFile.name.toLowerCase().endsWith(".pdf");
           const detail = perFileDetails[i] || {
             pages: 1,
-            amount: unitRate * safeCopies,
+            amount: colorMode === "color" ? colorRate : bwRate,
           };
 
           const paymentLabel =
@@ -178,8 +284,13 @@ export default function QrPrintPage({
             fileName: rawFile.name,
             isPdf,
             toolTitle: `${colorMode === "color" ? "Color" : "B&W"} • ${
-              sideMode === "double" ? "Double Side" : "Single Side"
-            }`,
+              sideMode === "double" ? "Double" : "Single"
+            } • ${paperSize} ${
+              orientation === "landscape" ? "Landscape" : "Portrait"
+            }${rangeNote}`,
+            paperSize,
+            orientation,
+            pageRange: selectedFiles.length === 1 ? pageRange.trim() : "",
             customerName: "Walk-in",
             customerPhone: "Counter",
             orderType: "QR Print",
@@ -199,18 +310,20 @@ export default function QrPrintPage({
           if (typeof onAddQrOrder === "function") {
             onAddQrOrder(orderObj, rawFile);
           }
-          return { tokenNo, fileName: rawFile.name };
+          return { orderId, tokenNo, fileName: rawFile.name, status: "Pending" };
         })
       );
 
       setSentBatch({
         tokens: createdTokens,
+        ownerPhone: ownerPhone || "default",
         totalAmount,
         payMethod,
       });
       setSelectedFiles([]);
       setFilePagesMap({});
       setPages(1);
+      setPageRange("");
       setUtr("");
     } catch (err) {
       setError(
@@ -223,6 +336,12 @@ export default function QrPrintPage({
   };
 
   if (sentBatch) {
+    const firstOrderId = sentBatch.tokens[0]?.orderId || "";
+    const trackingUrl = firstOrderId
+      ? `${window.location.origin}/qr-print?track=${encodeURIComponent(
+          firstOrderId
+        )}&owner=${encodeURIComponent(sentBatch.ownerPhone || "")}`
+      : "";
     return (
       <div className="auth-screen">
         <div
@@ -230,20 +349,27 @@ export default function QrPrintPage({
           style={{ maxWidth: 460, textAlign: "center", gap: 12 }}
         >
           <div className="auth-badge" style={{ margin: "0 auto" }}>
-            ✅ PRINT ORDER SENT
+            {sentBatch.isDirectTrack
+              ? "📡 LIVE ORDER TRACKING"
+              : "✅ PRINT ORDER SENT"}
           </div>
           <h2>{settings?.shopName || "Print Desk"}</h2>
-          <p className="muted">
-            {sentBatch.tokens.length} file(s) counter queue me bhej di gayi hain.
-            Total: <strong>₹{sentBatch.totalAmount}</strong> (
-            {sentBatch.payMethod === "upi" ? "Online UPI" : "Cash at Counter"})
+          {!sentBatch.isDirectTrack && (
+            <p className="muted">
+              {sentBatch.tokens.length} file(s) counter queue me bhej di gayi
+              hain. Total: <strong>₹{sentBatch.totalAmount}</strong> (
+              {sentBatch.payMethod === "upi" ? "Online UPI" : "Cash at Counter"})
+            </p>
+          )}
+          <p className="muted" style={{ fontSize: "0.74rem" }}>
+            Live status har 5 second me auto-update hota hai: Pending → Printing → Ready
           </p>
 
           <div
             style={{
               display: "flex",
               flexDirection: "column",
-              gap: 6,
+              gap: 8,
               textAlign: "left",
               background: "#f8fafc",
               border: "1px solid #e2e8f0",
@@ -251,37 +377,78 @@ export default function QrPrintPage({
               padding: 10,
             }}
           >
-            {sentBatch.tokens.map((item) => (
-              <div
-                key={item.tokenNo + item.fileName}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 8,
-                  fontSize: "0.8rem",
-                }}
-              >
-                <span
+            {sentBatch.tokens.map((item) => {
+              const live = liveStatuses[item.orderId];
+              const curStatus = live?.status || item.status || "Pending";
+              const badge = STATUS_BADGE[curStatus] || STATUS_BADGE.Pending;
+              return (
+                <div
+                  key={item.orderId || item.tokenNo + item.fileName}
                   style={{
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                    fontSize: "0.8rem",
+                    flexWrap: "wrap",
                   }}
                 >
-                  {item.fileName}
-                </span>
-                <strong style={{ color: "#0f766e", whiteSpace: "nowrap" }}>
-                  {item.tokenNo}
-                </strong>
-              </div>
-            ))}
+                  <span
+                    style={{
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      maxWidth: 200,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {live?.fileName || item.fileName}
+                  </span>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <strong style={{ color: "#0f766e", whiteSpace: "nowrap" }}>
+                      {live?.tokenNo || item.tokenNo}
+                    </strong>
+                    <span
+                      style={{
+                        background: badge.bg,
+                        color: badge.color,
+                        borderRadius: 999,
+                        padding: "2px 8px",
+                        fontSize: "0.68rem",
+                        fontWeight: 800,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {badge.label}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
+
+          {trackingUrl && (
+            <button
+              type="button"
+              className="pay-copy-btn"
+              onClick={() => {
+                navigator.clipboard?.writeText(trackingUrl).catch(() => {});
+              }}
+            >
+              🔗 Copy Live Tracking Link
+            </button>
+          )}
 
           <button
             type="button"
             className="auth-submit-btn"
-            onClick={() => setSentBatch(null)}
+            onClick={() => {
+              setSentBatch(null);
+              setLiveStatuses({});
+              if (sentBatch.isDirectTrack) {
+                window.history.replaceState({}, "", "/qr-print");
+              }
+            }}
           >
             + Aur Files Bhejein
           </button>
@@ -310,6 +477,21 @@ export default function QrPrintPage({
           <p style={{ fontSize: "0.75rem", color: "#ccfbf1", marginTop: 3 }}>
             Ek saath multiple PDF, JPG ya PNG files select karke bhejein
           </p>
+          <div
+            style={{
+              display: "inline-block",
+              marginTop: 8,
+              padding: "3px 10px",
+              borderRadius: 999,
+              background: "rgba(153, 246, 228, 0.16)",
+              border: "1px solid rgba(153, 246, 228, 0.35)",
+              fontSize: "0.68rem",
+              fontWeight: 700,
+              color: "#ccfbf1",
+            }}
+          >
+            🔒 Privacy Safe: Files print ke baad auto-delete ho jaati hain
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="stack" style={{ padding: 18 }}>
@@ -488,6 +670,33 @@ export default function QrPrintPage({
 
           <div className="qrp-two">
             <label>
+              PAPER SIZE
+              <select
+                value={paperSize}
+                onChange={(e) => setPaperSize(e.target.value)}
+              >
+                {PAPER_SIZES.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                    {p.multiplier > 1 ? ` (${p.multiplier}×)` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              ORIENTATION
+              <select
+                value={orientation}
+                onChange={(e) => setOrientation(e.target.value)}
+              >
+                <option value="portrait">Portrait</option>
+                <option value="landscape">Landscape</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="qrp-two">
+            <label>
               {selectedFiles.length > 1 ? "TOTAL PAGES (AUTO)" : "PAGES"}
               <input
                 type="number"
@@ -507,6 +716,18 @@ export default function QrPrintPage({
               />
             </label>
           </div>
+
+          {selectedFiles.length <= 1 && (
+            <label>
+              PAGE RANGE (Optional — e.g. 1-3, 5 ya blank for All)
+              <input
+                type="text"
+                placeholder="All pages (ya jaise: 1-2, 4)"
+                value={pageRange}
+                onChange={(e) => setPageRange(e.target.value)}
+              />
+            </label>
+          )}
 
           <div>
             <span
@@ -550,7 +771,11 @@ export default function QrPrintPage({
               <div className="pay-qr-frame">
                 <QRCodeSVG value={upiUrl} size={140} includeMargin />
               </div>
-              <a href={upiUrl} className="upi-link">
+              <a
+                href={upiUrl}
+                className="pay-copy-btn"
+                style={{ textDecoration: "none", textAlign: "center" }}
+              >
                 UPI App se Pay Karein (₹{totalAmount})
               </a>
               <label>
@@ -559,47 +784,33 @@ export default function QrPrintPage({
                   type="text"
                   inputMode="numeric"
                   maxLength={12}
-                  placeholder="12 digit UTR daalein"
+                  placeholder="12-digit UTR number daalein"
                   value={utr}
-                  onChange={(e) => setUtr(e.target.value.replace(/\D/g, ""))}
+                  onChange={(e) =>
+                    setUtr(e.target.value.replace(/\D/g, "").slice(0, 12))
+                  }
                 />
               </label>
             </div>
           )}
 
           {error && <p className="error-text">{error}</p>}
+          {selectedFiles.length <= 1 && !singleRangeResult.valid && !error && (
+            <p className="error-text">{singleRangeResult.error}</p>
+          )}
 
           <button
             type="submit"
-            className="qrp-submit-btn"
+            className="auth-submit-btn"
             disabled={submitting}
           >
             {submitting
-              ? "Sending Files..."
+              ? "Sending to Counter..."
               : payMethod === "upi"
-              ? `Send ${selectedFiles.length || ""} Print & Verify ₹${totalAmount}`.trim()
-              : selectedFiles.length > 1
-              ? `Send ${selectedFiles.length} Files & Pay ₹${totalAmount} at Counter`
+              ? `Send Print & Verify ₹${totalAmount}`
               : `Send Print & Pay ₹${totalAmount} at Counter`}
           </button>
         </form>
-
-        <p
-          style={{
-            margin: 0,
-            padding: "10px 16px 14px",
-            borderTop: "1px solid #e2e8f0",
-            background: "#f8fafc",
-            fontSize: "0.69rem",
-            lineHeight: 1.45,
-            color: "#64748b",
-            textAlign: "center",
-          }}
-        >
-          <strong>Disclaimer:</strong> Private self-service print page — kisi
-          sarkari sanstha ya UPI brand se juda nahi hai. Upload ki gayi files ki
-          zimmedari user ki hai.
-        </p>
       </div>
     </div>
   );

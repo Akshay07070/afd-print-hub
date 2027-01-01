@@ -451,3 +451,27 @@ export async function updateCloudOrder(orderId, ownerPhone, patch) {
     return null;
   }
 }
+
+export async function fetchCloudOrderStatus(orderId, ownerPhone) {
+  if (!orderId) return null;
+  const shopKey = cleanShopKey(ownerPhone);
+  const safeId = encodeURIComponent(String(orderId));
+  try {
+    const res = await fetch(
+      cloudUrl(`print_orders/${shopKey}/${safeId}.json`),
+      { cache: "no-store" }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || typeof data !== "object") return null;
+    return {
+      id: data.id || orderId,
+      tokenNo: data.tokenNo || "",
+      fileName: data.fileName || "Document",
+      status: data.status || "Pending",
+      paymentVerified: Boolean(data.paymentVerified),
+    };
+  } catch {
+    return null;
+  }
+}

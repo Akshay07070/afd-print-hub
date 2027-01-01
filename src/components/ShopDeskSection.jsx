@@ -11,7 +11,9 @@ import {
   fetchCloudOrderFile,
   purgeAllCloudOrdersForShop,
   subscribeCloudPrintOrders,
+  updateCloudOrder,
 } from "../utils/cloudBridge";
+import { downloadCsv } from "../utils/csvExport";
 
 const escapeHtml = (value) =>
   String(value || "")
@@ -1039,13 +1041,53 @@ export default function ShopDeskSection({
           </div>
 
           {myOrders.length > 0 && (
-            <button
-              type="button"
-              className="adm-act-red"
-              onClick={handleDeleteAllOldOrders}
-            >
-              🗑️ Clear All ({myOrders.length})
-            </button>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="pay-copy-btn"
+                onClick={() => {
+                  const rows = visibleOrders.map((o) => [
+                    o.tokenNo || "",
+                    o.fileName || "",
+                    o.toolTitle || "",
+                    o.pages || 1,
+                    o.copies || 1,
+                    extractOrderAmount(o),
+                    o.paymentLabel || "",
+                    o.paymentVerified ? "Yes" : "No",
+                    o.status || "Pending",
+                    o.time || "",
+                  ]);
+                  const dateTag = new Date().toISOString().slice(0, 10);
+                  downloadCsv(
+                    `afd-print-hisab-${dateTag}.csv`,
+                    [
+                      "Token",
+                      "File",
+                      "Options",
+                      "Pages",
+                      "Copies",
+                      "Amount (INR)",
+                      "Payment",
+                      "Verified",
+                      "Status",
+                      "Time",
+                    ],
+                    rows
+                  );
+                  setMsg("Hisab CSV file download ho gayi.");
+                }}
+              >
+                📊 Export CSV
+              </button>
+              <button
+                type="button"
+                className="adm-act-red"
+                onClick={handleDeleteAllOldOrders}
+              >
+                🗑️ Clear All ({myOrders.length})
+              </button>
+            </div>
           )}
         </div>
 
@@ -1098,20 +1140,25 @@ export default function ShopDeskSection({
                           value={o.status}
                           onChange={(e) => {
                             const nextStatus = e.target.value;
+                            const completedAt =
+                              nextStatus === "Completed"
+                                ? Date.now()
+                                : o.completedAt;
                             setOrders((prev) =>
                               prev.map((x) =>
                                 x.id === o.id
                                   ? {
                                       ...x,
                                       status: nextStatus,
-                                      completedAt:
-                                        nextStatus === "Completed"
-                                          ? Date.now()
-                                          : x.completedAt,
+                                      completedAt,
                                     }
                                   : x
                               )
                             );
+                            updateCloudOrder(o.id, o.ownerPhone || user.phone, {
+                              status: nextStatus,
+                              ...(completedAt ? { completedAt } : {}),
+                            });
                           }}
                         >
                           <option value="Pending">Pending</option>
@@ -1125,15 +1172,20 @@ export default function ShopDeskSection({
                             <button
                               type="button"
                               className="adm-act-amber"
-                              onClick={() =>
+                              onClick={() => {
                                 setOrders((prev) =>
                                   prev.map((x) =>
                                     x.id === o.id
                                       ? { ...x, paymentVerified: true }
                                       : x
                                   )
-                                )
-                              }
+                                );
+                                updateCloudOrder(
+                                  o.id,
+                                  o.ownerPhone || user.phone,
+                                  { paymentVerified: true }
+                                );
+                              }}
                             >
                               ✓ Paid
                             </button>

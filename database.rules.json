@@ -1,0 +1,42 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "exam_updates": {
+      ".read": true,
+      ".write": "auth != null && auth.token.admin === true",
+      "$updateId": {
+        ".validate": "newData.hasChildren(['id', 'title', 'officialUrl'])"
+      }
+    },
+    "print_orders": {
+      "$shopKey": {
+        ".read": "auth != null",
+        "$orderId": {
+          ".read": true,
+          ".write": "($orderId != '_deleted' && !data.exists()) || (auth != null)",
+          ".validate": "$orderId == '_deleted' || newData.hasChildren(['id', 'status'])"
+        }
+      }
+    },
+    "print_files": {
+      "$orderId": {
+        ".read": "auth != null",
+        ".write": "!data.exists() || auth != null"
+      }
+    },
+    "plan_requests": {
+      ".read": "auth != null && auth.token.admin === true",
+      "$requestId": {
+        ".write": "!data.exists() || (auth != null && auth.token.admin === true)"
+      }
+    },
+    "users": {
+      ".read": "auth != null && auth.token.admin === true",
+      "$phone": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    }
+  }
+}
