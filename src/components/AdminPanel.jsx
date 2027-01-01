@@ -1677,7 +1677,7 @@ export default function AdminPanel({
           </form>
         )}
               
-              {id === "exam" && (
+              {section === "exam" && (
           <div style={{ marginTop: 18 }}>
             <ExamUpdatesBoard isEditor />
           </div>
