@@ -187,7 +187,7 @@ export default function ToolsSection({
         </section>
       )}
 
-      {showExamBoard && <ExamUpdatesBoard isEditor />}
+      {showExamBoard && <ExamUpdatesBoard isEditor={false} />}
     </div>
   );
 }

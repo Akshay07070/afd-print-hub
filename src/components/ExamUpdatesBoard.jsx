@@ -96,7 +96,7 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
   const [items, setItems] = useState(DEFAULT_UPDATES);
   const [selectedCat, setSelectedCat] = useState("All");
   const [searchText, setSearchText] = useState("");
-  const [showAddForm, setShowAddForm] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(isEditor);
   const [form, setForm] = useState({
     section: "Bharti",
     category: "Maharashtra",
@@ -116,6 +116,7 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
         if (!alive || !data || typeof data !== "object") return;
         const rows = Object.values(data).filter((x) => x && x.id && x.title);
         if (rows.length > 0) {
+          rows.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
           setItems(rows);
         }
       })
@@ -129,6 +130,7 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
 
   const handleAddUpdate = async (e) => {
     e.preventDefault();
+    if (!isEditor) return;
     const cleanTitle = form.title.trim();
     const cleanUrl = form.officialUrl.trim();
     if (cleanTitle.length < 5) {
@@ -148,6 +150,7 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
       lastDate: form.lastDate.trim(),
       tag: form.tag,
       officialUrl: cleanUrl,
+      createdAt: Date.now(),
     };
     const next = [newItem, ...items];
     setItems(next);
@@ -160,17 +163,29 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
       tag: "Active",
       officialUrl: "https://",
     });
-    setShowAddForm(false);
-    setNote("Naya official update add ho gaya.");
+    setNote("Naya official update publish ho gaya.");
 
     try {
-      await fetch(`${DB_URL}/exam_updates/${newItem.id}.json`, {
+      await fetch(`${DB_URL}/exam_updates/${encodeURIComponent(newItem.id)}.json`, {
         method: "PUT",
         headers: { "Content-Type": "text/plain;charset=UTF-8" },
         body: JSON.stringify(newItem),
       });
     } catch {
-      // Local list me pehle se add ho chuka hai
+      setNote("Local list me add hua — internet check karke dobara save karein.");
+    }
+  };
+
+  const handleDeleteUpdate = async (id) => {
+    if (!isEditor || !id) return;
+    setItems((prev) => prev.filter((item) => item.id !== id));
+    setNote("Update delete ho gaya.");
+    try {
+      await fetch(`${DB_URL}/exam_updates/${encodeURIComponent(id)}.json`, {
+        method: "DELETE",
+      });
+    } catch {
+      // ignore network error
     }
   };
 
@@ -236,7 +251,7 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
               className="adm-act-teal"
               onClick={() => setShowAddForm((v) => !v)}
             >
-              {showAddForm ? "Close" : "+ Add Update"}
+              {showAddForm ? "Hide Form" : "+ Add Update"}
             </button>
           )}
         </div>
@@ -251,7 +266,7 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
         </div>
       )}
 
-      {showAddForm && (
+      {isEditor && showAddForm && (
         <form className="sdesk-setup-grid" onSubmit={handleAddUpdate}>
           <label>
             Section
@@ -350,19 +365,19 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
           alignItems: "start",
         }}
       >
-        {/* Left: Bharti Table */}
-        <div className="adm-table-wrap" style={{ gridColumn: "span 1" }}>
+        <div className="adm-table-wrap">
           <table className="adm-table">
             <thead>
               <tr>
                 <th>BHARTI / POST</th>
                 <th>LAST DATE</th>
+                {isEditor && <th>ACTION</th>}
               </tr>
             </thead>
             <tbody>
               {bhartiRows.length === 0 ? (
                 <tr>
-                  <td colSpan={2} className="muted">
+                  <td colSpan={isEditor ? 3 : 2} className="muted">
                     Is filter me koi update nahi mila.
                   </td>
                 </tr>
@@ -429,6 +444,17 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
                         </div>
                       )}
                     </td>
+                    {isEditor && (
+                      <td>
+                        <button
+                          type="button"
+                          className="adm-act-red"
+                          onClick={() => handleDeleteUpdate(row.id)}
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -436,7 +462,6 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
           </table>
         </div>
 
-        {/* Right: Hall Ticket & Result Boxes */}
         <div className="stack">
           <div
             style={{
@@ -475,6 +500,10 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
                     borderBottom: "1px solid #e2e8f0",
                     paddingBottom: 6,
                     fontSize: "0.8rem",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
                   }}
                 >
                   <a
@@ -485,6 +514,15 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
                   >
                     » {ht.title}
                   </a>
+                  {isEditor && (
+                    <button
+                      type="button"
+                      className="adm-act-red"
+                      onClick={() => handleDeleteUpdate(ht.id)}
+                    >
+                      ×
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -527,6 +565,10 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
                     borderBottom: "1px solid #e2e8f0",
                     paddingBottom: 6,
                     fontSize: "0.8rem",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
                   }}
                 >
                   <a
@@ -537,6 +579,15 @@ export default function ExamUpdatesBoard({ isEditor = false }) {
                   >
                     » {resItem.title}
                   </a>
+                  {isEditor && (
+                    <button
+                      type="button"
+                      className="adm-act-red"
+                      onClick={() => handleDeleteUpdate(resItem.id)}
+                    >
+                      ×
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
