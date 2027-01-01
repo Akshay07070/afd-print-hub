@@ -173,3 +173,14 @@ export function formatSyncStampIN(isoOrMs) {
   }).format(dt);
 }
 
+export function parseBhartiHashPostId(hash) {
+  const raw = String(hash || "").trim();
+  const match = raw.match(/^#(?:home|tools)\/bharti\/([^/?#]+)/i);
+  if (!match || !match[1]) return "";
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+

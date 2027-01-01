@@ -19,8 +19,12 @@ export default function ToolsSection({
   filteredTools = [],
   getPrice,
   onOpenTool,
+  activeExamPostId = "",
+  onOpenExamPost,
+  onCloseExamPost,
 }) {
   const showExamBoard = category === "exam";
+  const isExamPostPage = showExamBoard && Boolean(activeExamPostId);
   const q = String(search || "").trim().toLowerCase();
 
   let displayTools = filteredTools;
@@ -57,59 +61,61 @@ export default function ToolsSection({
 
   return (
     <div className="stack">
-      <section
-        className="panel"
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: 10,
-        }}
-      >
-        <input
-          type="text"
-          placeholder="Search tools..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ flex: "1 1 240px", minWidth: 0 }}
-        />
-
-        <div
+      {!isExamPostPage && (
+        <section
+          className="panel"
           style={{
             display: "flex",
             flexWrap: "wrap",
             alignItems: "center",
-            gap: 8,
+            gap: 10,
           }}
         >
-          {CATEGORIES.map((cat) => {
-            const isActive = category === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setCategory(cat.id)}
-                style={{
-                  border: isActive
-                    ? "1.5px solid #1d4ed8"
-                    : "1.5px solid #cbd5e1",
-                  background: isActive ? "#1d4ed8" : "#f8fafc",
-                  color: isActive ? "#ffffff" : "#1e293b",
-                  borderRadius: 10,
-                  padding: "8px 14px",
-                  minHeight: 40,
-                  fontSize: "0.8rem",
-                  fontWeight: 700,
-                }}
-              >
-                {cat.label}
-              </button>
-            );
-          })}
-        </div>
-      </section>
+          <input
+            type="text"
+            placeholder="Search tools..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ flex: "1 1 240px", minWidth: 0 }}
+          />
 
-      {(!showExamBoard || displayTools.length > 0) && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            {CATEGORIES.map((cat) => {
+              const isActive = category === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCategory(cat.id)}
+                  style={{
+                    border: isActive
+                      ? "1.5px solid #1d4ed8"
+                      : "1.5px solid #cbd5e1",
+                    background: isActive ? "#1d4ed8" : "#f8fafc",
+                    color: isActive ? "#ffffff" : "#1e293b",
+                    borderRadius: 10,
+                    padding: "8px 14px",
+                    minHeight: 40,
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                  }}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {!isExamPostPage && (!showExamBoard || displayTools.length > 0) && (
         <section
           className="tools-grid"
           style={{
@@ -187,7 +193,15 @@ export default function ToolsSection({
         </section>
       )}
 
-      {showExamBoard && <ExamUpdatesBoard isEditor={false} user={user} />}
+      {showExamBoard && (
+        <ExamUpdatesBoard
+          isEditor={false}
+          user={user}
+          activePostId={activeExamPostId}
+          onOpenPost={onOpenExamPost}
+          onClosePost={onCloseExamPost}
+        />
+      )}
     </div>
   );
 }

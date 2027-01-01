@@ -23,6 +23,7 @@ import {
   setStoredLang,
   t as tr,
 } from "./utils/i18n";
+import { parseBhartiHashPostId } from "./utils/examHelpers";
 import CustomerAuth from "./components/CustomerAuth";
 import ToolsSection from "./components/ToolsSection";
 import "./App.css";
@@ -139,7 +140,12 @@ export default function App() {
     setLang(saved);
   };
   const [menuOpen, setMenuOpen] = useState(false);
-  const [category, setCategory] = useState("all");
+  const [activeExamPostId, setActiveExamPostId] = useState(() =>
+    parseBhartiHashPostId(window.location.hash)
+  );
+  const [category, setCategory] = useState(() =>
+    parseBhartiHashPostId(window.location.hash) ? "exam" : "all"
+  );
   const [search, setSearch] = useState("");
   const [user, setUser] = useState(() => ({
     ...CONFIG.defaultUser,
@@ -230,10 +236,11 @@ export default function App() {
 
   const goToTab = (nextTab) => {
     setMenuOpen(false);
+    setActiveExamPostId("");
     setTab((prev) => {
-      if (prev === nextTab) return prev;
+      if (prev === nextTab && !window.history.state?.afdExamPostId) return prev;
       window.history.pushState(
-        { afdTab: nextTab, afdToolId: null },
+        { afdTab: nextTab, afdToolId: null, afdExamPostId: "" },
         "",
         `#${nextTab}`
       );
@@ -241,19 +248,64 @@ export default function App() {
     });
   };
 
+  const openExamPost = useCallback(
+    (postId) => {
+      const cleanId = String(postId || "").trim();
+      if (!cleanId) return;
+      setMenuOpen(false);
+      setCategory("exam");
+      setActiveExamPostId(cleanId);
+      const baseTab = tab === "tools" ? "tools" : "home";
+      window.history.pushState(
+        { afdTab: baseTab, afdToolId: null, afdExamPostId: cleanId },
+        "",
+        `#${baseTab}/bharti/${encodeURIComponent(cleanId)}`
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [tab]
+  );
+
+  const closeExamPost = useCallback(() => {
+    if (window.history.state?.afdExamPostId) {
+      window.history.back();
+      return;
+    }
+    setActiveExamPostId("");
+    const baseTab = tab === "tools" ? "tools" : "home";
+    window.history.replaceState(
+      { afdTab: baseTab, afdToolId: null, afdExamPostId: "" },
+      "",
+      `#${baseTab}`
+    );
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [tab]);
+
   useEffect(() => {
     const validTabs = ["home", "tools", "idcard", "shop", "wallet", "premium"];
     const hashTab = window.location.hash.replace("#", "").split("/")[0];
     const startTab = validTabs.includes(hashTab) ? hashTab : "home";
+    const initialPostId = parseBhartiHashPostId(window.location.hash);
+    const initialHash = initialPostId
+      ? `#${startTab}/bharti/${encodeURIComponent(initialPostId)}`
+      : `#${startTab}`;
     window.history.replaceState(
-      { afdTab: startTab, afdToolId: null },
+      { afdTab: startTab, afdToolId: null, afdExamPostId: initialPostId },
       "",
-      `#${startTab}`
+      initialHash
     );
 
     const handlePopState = (e) => {
       const state = e.state;
       setMenuOpen(false);
+      const nextPostId =
+        typeof state?.afdExamPostId === "string"
+          ? state.afdExamPostId
+          : parseBhartiHashPostId(window.location.hash);
+      setActiveExamPostId(nextPostId);
+      if (nextPostId) {
+        setCategory("exam");
+      }
       if (state && validTabs.includes(state.afdTab)) {
         setTab(state.afdTab);
         if (!state.afdToolId) setActiveTool(null);
@@ -1137,7 +1189,7 @@ export default function App() {
           </div>
         )}
 
-        {isToolsView && (
+        {isToolsView && !activeExamPostId && (
           <section
             style={{
               background:
@@ -1253,6 +1305,9 @@ export default function App() {
             filteredTools={filteredTools}
             getPrice={getPrice}
             onOpenTool={openTool}
+            activeExamPostId={activeExamPostId}
+            onOpenExamPost={openExamPost}
+            onCloseExamPost={closeExamPost}
           />
         )}
 

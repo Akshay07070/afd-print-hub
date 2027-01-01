@@ -279,7 +279,13 @@ function pickNewerSnapshot(a, b) {
   return tsA >= tsB ? a : b;
 }
 
-export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
+export default function ExamUpdatesBoard({
+  isEditor = false,
+  user = null,
+  activePostId,
+  onOpenPost,
+  onClosePost,
+}) {
   const initialSnapshot = pickNewerSnapshot(readCachedAutoFeed(), bundledSnapshot);
   const [items, setItems] = useState(() =>
     mergeExamUpdateFeeds({
@@ -308,7 +314,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
   const [syncing, setSyncing] = useState(false);
   const [selectedCat, setSelectedCat] = useState("All");
   const [searchText, setSearchText] = useState("");
-  const [activeId, setActiveId] = useState("");
+  const [internalActiveId, setInternalActiveId] = useState("");
   const [showForm, setShowForm] = useState(isEditor);
   const [waNumber, setWaNumber] = useState(
     () => localStorage.getItem("afd_v5_exam_wa") || ""
@@ -318,6 +324,30 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
   const [showExpired, setShowExpired] = useState(false);
   const [copiedWa, setCopiedWa] = useState(false);
   const mountedRef = useRef(true);
+
+  const isControlledPost = typeof onOpenPost === "function";
+  const activeId = isControlledPost ? String(activePostId || "") : internalActiveId;
+
+  const openPostPage = (id) => {
+    const cleanId = String(id || "").trim();
+    if (!cleanId) return;
+    if (isControlledPost) {
+      onOpenPost(cleanId);
+    } else {
+      setInternalActiveId(cleanId);
+      if (isEditor) setShowForm(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const closePostPage = () => {
+    if (typeof onClosePost === "function") {
+      onClosePost();
+    } else {
+      setInternalActiveId("");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
 
   const hasPremium =
     Boolean(isEditor) || Boolean(user?.activePlan) || checkStoredPremium();
@@ -511,12 +541,12 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
         ? prev.map((r) => (r.id === recordId ? record : r))
         : [record, ...prev]
     );
-    setActiveId(recordId);
+    openPostPage(recordId);
     setForm(EMPTY_FORM);
     setNote(
       isEditing
-        ? "Update save hua aur neeche uska detail page khul gaya."
-        : "Naya update publish hua aur uska detail page khul gaya."
+        ? "Update save hua aur naye page par khul gaya."
+        : "Naya update publish hua aur naye page par khul gaya."
     );
 
     try {
@@ -569,7 +599,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
       markHiddenAutoId(id);
     }
     setItems((prev) => prev.filter((item) => item.id !== id));
-    if (activeId === id) setActiveId("");
+    if (activeId === id) closePostPage();
     if (form.id === id) setForm(EMPTY_FORM);
     setNote("Update list se remove ho gaya.");
     try {
@@ -612,6 +642,18 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
   const hallTickets = filteredAll.filter((i) => i.section === "HallTicket");
   const results = filteredAll.filter((i) => i.section === "Result");
   const activeItem = items.find((i) => i.id === activeId) || null;
+  const isPostPageView = Boolean(activeId) && !(isEditor && showForm);
+
+  const relatedPosts = activeItem
+    ? items
+        .filter(
+          (item) =>
+            item.id !== activeItem.id &&
+            item.section === activeItem.section &&
+            !isExpiredUpdate(item)
+        )
+        .slice(0, 4)
+    : [];
 
   const totalBharti = items.filter((i) => i.section === "Bharti").length;
   const totalHall = items.filter((i) => i.section === "HallTicket").length;
@@ -641,6 +683,565 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
     const url = buildWhatsAppUrl(filteredAll, activeItem, targetPhone);
     window.open(url, "_blank", "noopener,noreferrer");
   };
+
+  // Dedicated Next-Page View when a Bharti / Hall Ticket / Result post is opened
+  if (isPostPageView) {
+    return (
+      <section
+        className="panel stack"
+        style={{
+          padding: 18,
+          borderRadius: 20,
+          border: "1px solid #d5e6e4",
+          background: "linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)",
+          gap: 16,
+        }}
+      >
+        {/* Top Next-Page Navigation & Share Bar */}
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            paddingBottom: 10,
+            borderBottom: "1px solid #e2e8f0",
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+            <button
+              type="button"
+              onClick={closePostPage}
+              style={{
+                border: "1.5px solid #0f766e",
+                background: "#0f766e",
+                color: "#ffffff",
+                borderRadius: 10,
+                padding: "8px 15px",
+                minHeight: 38,
+                fontSize: "0.82rem",
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
+            >
+              ← सर्व भरती यादी (Back)
+            </button>
+            <span style={{ fontSize: "0.76rem", color: "#475569", fontWeight: 700 }}>
+              Exam &amp; Form ›{" "}
+              <strong style={{ color: "#0f766e" }}>
+                {activeItem?.department || activeItem?.category || "महाराष्ट्र शासन"}
+              </strong>
+            </span>
+          </div>
+
+          {activeItem && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <button
+                type="button"
+                className="pay-copy-btn"
+                style={{ minHeight: 36, padding: "7px 12px" }}
+                onClick={handleCopyWhatsApp}
+              >
+                {copiedWa ? "✅ Copied!" : "📋 Copy Message"}
+              </button>
+              <button
+                type="button"
+                onClick={handleSingleWhatsApp}
+                style={{
+                  border: "none",
+                  borderRadius: 10,
+                  padding: "7px 13px",
+                  minHeight: 36,
+                  background: hasPremium ? "#16a34a" : "#64748b",
+                  color: "#ffffff",
+                  fontSize: "0.77rem",
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+              >
+                {hasPremium ? "📲 WhatsApp वर पाठवा" : "🔒 WhatsApp (Premium)"}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {note && (
+          <div className="toast-bar">
+            <span>{note}</span>
+            <button type="button" onClick={() => setNote("")}>
+              ×
+            </button>
+          </div>
+        )}
+
+        {!activeItem ? (
+          <div
+            className="panel stack"
+            style={{ textAlign: "center", padding: 28, alignItems: "center", gap: 12 }}
+          >
+            <strong style={{ color: "#0f172a", fontSize: "1rem" }}>
+              ही पोस्ट सध्या यादीत उपलब्ध नाही किंवा काढून टाकली आहे.
+            </strong>
+            <button
+              type="button"
+              onClick={closePostPage}
+              className="sdesk-btn-primary"
+            >
+              ← सर्व भरती यादी पहा
+            </button>
+          </div>
+        ) : (
+          <>
+            <article
+              style={{
+                border: "1.5px solid #5eead4",
+                borderRadius: 18,
+                overflow: "hidden",
+                background: "#ffffff",
+                boxShadow: "0 14px 32px rgba(3, 37, 46, 0.1)",
+              }}
+            >
+              <div
+                style={{
+                  background: "linear-gradient(125deg, #03252e 0%, #0f766e 100%)",
+                  color: "#ffffff",
+                  padding: "20px 22px",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                }}
+              >
+                <div style={{ maxWidth: 740 }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                    <span
+                      style={{
+                        display: "inline-block",
+                        background: "rgba(255,255,255,0.18)",
+                        borderRadius: 999,
+                        padding: "3px 10px",
+                        fontSize: "0.72rem",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {activeItem.department || activeItem.category} • {activeItem.section}
+                    </span>
+                    {activeItem.autoSynced && (
+                      <span
+                        style={{
+                          display: "inline-block",
+                          background: "rgba(94, 234, 212, 0.22)",
+                          border: "1px solid rgba(94, 234, 212, 0.45)",
+                          color: "#ccfbf1",
+                          borderRadius: 999,
+                          padding: "3px 9px",
+                          fontSize: "0.69rem",
+                          fontWeight: 800,
+                        }}
+                      >
+                        🤖 Auto-Synced Daily
+                      </span>
+                    )}
+                    {activeItem.tag && (
+                      <span
+                        style={{
+                          display: "inline-block",
+                          background: "#ffffff",
+                          color: "#03252e",
+                          borderRadius: 999,
+                          padding: "3px 9px",
+                          fontSize: "0.69rem",
+                          fontWeight: 800,
+                        }}
+                      >
+                        {activeItem.tag}
+                      </span>
+                    )}
+                  </div>
+                  <h2 style={{ fontSize: "1.28rem", fontWeight: 800, lineHeight: 1.35, color: "#ffffff" }}>
+                    {activeItem.title}
+                  </h2>
+                </div>
+                {isEditor && (
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="adm-act-amber"
+                      onClick={() => handleEdit(activeItem)}
+                    >
+                      Edit Page
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  padding: "10px 22px",
+                  background: "#f0fdfa",
+                  borderBottom: "1px solid #ccfbf1",
+                  fontSize: "0.78rem",
+                  color: "#0f766e",
+                  fontWeight: 700,
+                }}
+              >
+                <span>प्रकाशित दिनांक: {formatDateIN(activeItem.postDate)}</span>
+                <span>शेवटचे अद्यतन: {formatDateIN(activeItem.updatedDate)}</span>
+              </div>
+
+              <div className="stack" style={{ padding: 22, gap: 16 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                  {activeItem.advtNo && (
+                    <span
+                      style={{
+                        padding: "6px 13px",
+                        borderRadius: 10,
+                        background: "#f8fafc",
+                        border: "1px solid #cbd5e1",
+                        fontSize: "0.82rem",
+                        fontWeight: 700,
+                      }}
+                    >
+                      जाहिरात क्र.:{" "}
+                      <strong style={{ color: "#0f766e" }}>
+                        {activeItem.advtNo}
+                      </strong>
+                    </span>
+                  )}
+                  {activeItem.posts && (
+                    <span
+                      style={{
+                        padding: "6px 13px",
+                        borderRadius: 10,
+                        background: "#ecfeff",
+                        border: "1px solid #99f6e4",
+                        fontSize: "0.82rem",
+                        fontWeight: 800,
+                        color: "#03252e",
+                      }}
+                    >
+                      एकूण जागा: {activeItem.posts}
+                    </span>
+                  )}
+                </div>
+
+                {activeItem.summary && (
+                  <p
+                    style={{
+                      fontSize: "0.88rem",
+                      lineHeight: 1.7,
+                      color: "#334155",
+                    }}
+                  >
+                    {activeItem.summary}
+                  </p>
+                )}
+
+                {Array.isArray(activeItem.postRows) &&
+                  activeItem.postRows.length > 0 && (
+                    <div
+                      className="adm-table-wrap"
+                      style={{
+                        border: "1px solid #e2e8f0",
+                        borderRadius: 12,
+                        overflow: "hidden",
+                      }}
+                    >
+                      <table className="adm-table">
+                        <thead>
+                          <tr>
+                            <th>पद क्र.</th>
+                            <th>पदाचे नाव</th>
+                            <th>पद संख्या</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeItem.postRows.map((pr, idx) => (
+                            <tr key={`${pr.name}-${idx}`}>
+                              <td>{idx + 1}</td>
+                              <td>{pr.name}</td>
+                              <td>
+                                <strong>{pr.count}</strong>
+                              </td>
+                            </tr>
+                          ))}
+                          <tr style={{ background: "#f0fdfa" }}>
+                            <td colSpan={2}>
+                              <strong>एकूण (Total)</strong>
+                            </td>
+                            <td>
+                              <strong>
+                                {computeTotalPosts(
+                                  activeItem.postRows,
+                                  activeItem.posts
+                                )}
+                              </strong>
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                    gap: 10,
+                  }}
+                >
+                  {activeItem.qualification && (
+                    <div
+                      style={{
+                        background: "#f8fafc",
+                        border: "1px solid #e2e8f0",
+                        borderRadius: 12,
+                        padding: 13,
+                        fontSize: "0.82rem",
+                      }}
+                    >
+                      <div className="muted">शैक्षणिक पात्रता</div>
+                      <strong style={{ color: "#0f172a" }}>
+                        {activeItem.qualification}
+                      </strong>
+                    </div>
+                  )}
+                  {activeItem.ageLimit && (
+                    <div
+                      style={{
+                        background: "#f8fafc",
+                        border: "1px solid #e2e8f0",
+                        borderRadius: 12,
+                        padding: 13,
+                        fontSize: "0.82rem",
+                      }}
+                    >
+                      <div className="muted">वयाची अट</div>
+                      <strong style={{ color: "#0f172a" }}>
+                        {activeItem.ageLimit}
+                      </strong>
+                    </div>
+                  )}
+                  {activeItem.jobLocation && (
+                    <div
+                      style={{
+                        background: "#f8fafc",
+                        border: "1px solid #e2e8f0",
+                        borderRadius: 12,
+                        padding: 13,
+                        fontSize: "0.82rem",
+                      }}
+                    >
+                      <div className="muted">नोकरी ठिकाण</div>
+                      <strong style={{ color: "#0f172a" }}>
+                        {activeItem.jobLocation}
+                      </strong>
+                    </div>
+                  )}
+                  {activeItem.feeText && (
+                    <div
+                      style={{
+                        background: "#f8fafc",
+                        border: "1px solid #e2e8f0",
+                        borderRadius: 12,
+                        padding: 13,
+                        fontSize: "0.82rem",
+                      }}
+                    >
+                      <div className="muted">अर्जाची फी</div>
+                      <strong style={{ color: "#0f172a" }}>
+                        {activeItem.feeText}
+                      </strong>
+                    </div>
+                  )}
+                </div>
+
+                {(activeItem.startDate ||
+                  activeItem.lastDate ||
+                  activeItem.examDateText) && (
+                  <div
+                    style={{
+                      borderLeft: "4px solid #0f766e",
+                      background: "#f0fdfa",
+                      padding: "14px 18px",
+                      borderRadius: 12,
+                      fontSize: "0.84rem",
+                    }}
+                  >
+                    <strong style={{ color: "#03252e" }}>महत्वाच्या तारखा</strong>
+                    <ul style={{ marginTop: 6, paddingLeft: 18, lineHeight: 1.8 }}>
+                      {activeItem.startDate && (
+                        <li>
+                          Online अर्ज सुरू दिनांक:{" "}
+                          <strong>{formatDateIN(activeItem.startDate)}</strong>
+                        </li>
+                      )}
+                      {activeItem.lastDate && (
+                        <li>
+                          Online अर्ज करण्याची शेवटची तारीख:{" "}
+                          <strong style={{ color: "#b91c1c" }}>
+                            {formatDateIN(activeItem.lastDate)}
+                          </strong>
+                        </li>
+                      )}
+                      {activeItem.examDateText && (
+                        <li>परीक्षा: {activeItem.examDateText}</li>
+                      )}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Official Action Link Cards */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+                    gap: 10,
+                  }}
+                >
+                  {activeItem.shortNoticeUrl && (
+                    <a
+                      href={activeItem.shortNoticeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        textDecoration: "none",
+                        padding: "12px 14px",
+                        borderRadius: 12,
+                        background: "#f8fafc",
+                        border: "1.5px solid #cbd5e1",
+                        color: "#0f172a",
+                        fontSize: "0.83rem",
+                        fontWeight: 800,
+                        textAlign: "center",
+                      }}
+                    >
+                      Short Notice ↗
+                    </a>
+                  )}
+                  {activeItem.pdfUrl && (
+                    <a
+                      href={activeItem.pdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        textDecoration: "none",
+                        padding: "12px 14px",
+                        borderRadius: 12,
+                        background: "#f0fdfa",
+                        border: "1.5px solid #5eead4",
+                        color: "#0f766e",
+                        fontSize: "0.83rem",
+                        fontWeight: 800,
+                        textAlign: "center",
+                      }}
+                    >
+                      जाहिरात PDF ↗
+                    </a>
+                  )}
+                  {activeItem.applyUrl && (
+                    <a
+                      href={activeItem.applyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        textDecoration: "none",
+                        padding: "12px 14px",
+                        borderRadius: 12,
+                        background: "#b91c1c",
+                        color: "#ffffff",
+                        fontSize: "0.83rem",
+                        fontWeight: 800,
+                        textAlign: "center",
+                      }}
+                    >
+                      Apply Online ↗
+                    </a>
+                  )}
+                  <a
+                    href={activeItem.officialUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      textDecoration: "none",
+                      padding: "12px 14px",
+                      borderRadius: 12,
+                      background: "#03252e",
+                      color: "#ffffff",
+                      fontSize: "0.83rem",
+                      fontWeight: 800,
+                      textAlign: "center",
+                    }}
+                  >
+                    अधिकृत वेबसाइट ↗
+                  </a>
+                </div>
+              </div>
+            </article>
+
+            {relatedPosts.length > 0 && (
+              <div className="stack" style={{ gap: 10 }}>
+                <h4 style={{ fontSize: "0.92rem", fontWeight: 800, color: "#03252e" }}>
+                  इतर ताज्या महाराष्ट्र अपडेट्स (More Posts)
+                </h4>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                    gap: 10,
+                  }}
+                >
+                  {relatedPosts.map((rel) => (
+                    <button
+                      key={rel.id}
+                      type="button"
+                      onClick={() => openPostPage(rel.id)}
+                      style={{
+                        textAlign: "left",
+                        border: "1px solid #dbe6e4",
+                        borderLeft: "3px solid #0f766e",
+                        borderRadius: 12,
+                        padding: "11px 13px",
+                        background: "#ffffff",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 5,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#0f766e" }}>
+                        {rel.department || rel.category}
+                      </span>
+                      <strong style={{ fontSize: "0.82rem", color: "#03252e", lineHeight: 1.35 }}>
+                        {rel.title} →
+                      </strong>
+                      <span style={{ fontSize: "0.71rem", color: "#64748b" }}>
+                        {rel.lastDate
+                          ? `अंतिम दिनांक: ${formatDateIN(rel.lastDate)}`
+                          : `प्रकाशित: ${formatDateIN(rel.postDate)}`}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        <p style={{ fontSize: "0.71rem", color: "#64748b", textAlign: "center" }}>
+          Disclaimer: हे खाजगी सायबर-कॅफे माहिती केंद्र आहे; कोणत्याही शासकीय
+          विभागाशी संलग्न नाही. अर्ज करण्यापूर्वी अधिकृत संकेतस्थळावरील मूळ
+          जाहिरात अवश्य वाचा.
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -1210,393 +1811,6 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
         </form>
       )}
 
-      {/* Full Notification Detail Sheet */}
-      {activeItem && (
-        <article
-          style={{
-            border: "1.5px solid #5eead4",
-            borderRadius: 18,
-            overflow: "hidden",
-            background: "#ffffff",
-            boxShadow: "0 14px 32px rgba(3, 37, 46, 0.1)",
-          }}
-        >
-          <div
-            style={{
-              background: "linear-gradient(125deg, #03252e 0%, #0f766e 100%)",
-              color: "#ffffff",
-              padding: "18px 20px",
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-            }}
-          >
-            <div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
-                <span
-                  style={{
-                    display: "inline-block",
-                    background: "rgba(255,255,255,0.18)",
-                    borderRadius: 999,
-                    padding: "3px 10px",
-                    fontSize: "0.7rem",
-                    fontWeight: 700,
-                  }}
-                >
-                  {activeItem.department || activeItem.category} • {activeItem.section}
-                </span>
-                {activeItem.autoSynced && (
-                  <span
-                    style={{
-                      display: "inline-block",
-                      background: "rgba(94, 234, 212, 0.22)",
-                      border: "1px solid rgba(94, 234, 212, 0.45)",
-                      color: "#ccfbf1",
-                      borderRadius: 999,
-                      padding: "3px 9px",
-                      fontSize: "0.68rem",
-                      fontWeight: 800,
-                    }}
-                  >
-                    🤖 Auto-Synced Daily
-                  </span>
-                )}
-              </div>
-              <h2 style={{ fontSize: "1.16rem", fontWeight: 800, color: "#ffffff" }}>
-                {activeItem.title}
-              </h2>
-            </div>
-            <div style={{ display: "flex", gap: 6 }}>
-              {isEditor && (
-                <button
-                  type="button"
-                  className="adm-act-amber"
-                  onClick={() => handleEdit(activeItem)}
-                >
-                  Edit Page
-                </button>
-              )}
-              <button
-                type="button"
-                className="sdesk-edit-pill"
-                onClick={() => setActiveId("")}
-              >
-                ← सर्व यादी
-              </button>
-            </div>
-          </div>
-
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              justifyContent: "space-between",
-              gap: 8,
-              padding: "9px 20px",
-              background: "#f0fdfa",
-              borderBottom: "1px solid #ccfbf1",
-              fontSize: "0.75rem",
-              color: "#0f766e",
-              fontWeight: 700,
-            }}
-          >
-            <span>प्रकाशित दिनांक: {formatDateIN(activeItem.postDate)}</span>
-            <span>शेवटचे अद्यतन: {formatDateIN(activeItem.updatedDate)}</span>
-          </div>
-
-          <div className="stack" style={{ padding: 20 }}>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-              {activeItem.advtNo && (
-                <span
-                  style={{
-                    padding: "5px 12px",
-                    borderRadius: 10,
-                    background: "#f8fafc",
-                    border: "1px solid #cbd5e1",
-                    fontSize: "0.8rem",
-                    fontWeight: 700,
-                  }}
-                >
-                  जाहिरात क्र.:{" "}
-                  <strong style={{ color: "#0f766e" }}>
-                    {activeItem.advtNo}
-                  </strong>
-                </span>
-              )}
-              {activeItem.posts && (
-                <span
-                  style={{
-                    padding: "5px 12px",
-                    borderRadius: 10,
-                    background: "#ecfeff",
-                    border: "1px solid #99f6e4",
-                    fontSize: "0.8rem",
-                    fontWeight: 800,
-                    color: "#03252e",
-                  }}
-                >
-                  एकूण जागा: {activeItem.posts}
-                </span>
-              )}
-            </div>
-
-            {activeItem.summary && (
-              <p
-                style={{
-                  fontSize: "0.85rem",
-                  lineHeight: 1.65,
-                  color: "#334155",
-                }}
-              >
-                {activeItem.summary}
-              </p>
-            )}
-
-            {Array.isArray(activeItem.postRows) &&
-              activeItem.postRows.length > 0 && (
-                <div
-                  className="adm-table-wrap"
-                  style={{
-                    border: "1px solid #e2e8f0",
-                    borderRadius: 12,
-                    overflow: "hidden",
-                  }}
-                >
-                  <table className="adm-table">
-                    <thead>
-                      <tr>
-                        <th>पद क्र.</th>
-                        <th>पदाचे नाव</th>
-                        <th>पद संख्या</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {activeItem.postRows.map((pr, idx) => (
-                        <tr key={`${pr.name}-${idx}`}>
-                          <td>{idx + 1}</td>
-                          <td>{pr.name}</td>
-                          <td>
-                            <strong>{pr.count}</strong>
-                          </td>
-                        </tr>
-                      ))}
-                      <tr style={{ background: "#f0fdfa" }}>
-                        <td colSpan={2}>
-                          <strong>एकूण (Total)</strong>
-                        </td>
-                        <td>
-                          <strong>
-                            {computeTotalPosts(
-                              activeItem.postRows,
-                              activeItem.posts
-                            )}
-                          </strong>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                gap: 10,
-              }}
-            >
-              {activeItem.qualification && (
-                <div
-                  style={{
-                    background: "#f8fafc",
-                    border: "1px solid #e2e8f0",
-                    borderRadius: 12,
-                    padding: 12,
-                    fontSize: "0.81rem",
-                  }}
-                >
-                  <div className="muted">शैक्षणिक पात्रता</div>
-                  <strong style={{ color: "#0f172a" }}>
-                    {activeItem.qualification}
-                  </strong>
-                </div>
-              )}
-              {activeItem.ageLimit && (
-                <div
-                  style={{
-                    background: "#f8fafc",
-                    border: "1px solid #e2e8f0",
-                    borderRadius: 12,
-                    padding: 12,
-                    fontSize: "0.81rem",
-                  }}
-                >
-                  <div className="muted">वयाची अट</div>
-                  <strong style={{ color: "#0f172a" }}>
-                    {activeItem.ageLimit}
-                  </strong>
-                </div>
-              )}
-              {activeItem.jobLocation && (
-                <div
-                  style={{
-                    background: "#f8fafc",
-                    border: "1px solid #e2e8f0",
-                    borderRadius: 12,
-                    padding: 12,
-                    fontSize: "0.81rem",
-                  }}
-                >
-                  <div className="muted">नोकरी ठिकाण</div>
-                  <strong style={{ color: "#0f172a" }}>
-                    {activeItem.jobLocation}
-                  </strong>
-                </div>
-              )}
-              {activeItem.feeText && (
-                <div
-                  style={{
-                    background: "#f8fafc",
-                    border: "1px solid #e2e8f0",
-                    borderRadius: 12,
-                    padding: 12,
-                    fontSize: "0.81rem",
-                  }}
-                >
-                  <div className="muted">अर्जाची फी</div>
-                  <strong style={{ color: "#0f172a" }}>
-                    {activeItem.feeText}
-                  </strong>
-                </div>
-              )}
-            </div>
-
-            {(activeItem.startDate ||
-              activeItem.lastDate ||
-              activeItem.examDateText) && (
-              <div
-                style={{
-                  borderLeft: "4px solid #0f766e",
-                  background: "#f0fdfa",
-                  padding: "12px 16px",
-                  borderRadius: 12,
-                  fontSize: "0.82rem",
-                }}
-              >
-                <strong style={{ color: "#03252e" }}>महत्वाच्या तारखा</strong>
-                <ul style={{ marginTop: 6, paddingLeft: 18, lineHeight: 1.75 }}>
-                  {activeItem.startDate && (
-                    <li>
-                      Online अर्ज सुरू दिनांक:{" "}
-                      <strong>{formatDateIN(activeItem.startDate)}</strong>
-                    </li>
-                  )}
-                  {activeItem.lastDate && (
-                    <li>
-                      Online अर्ज करण्याची शेवटची तारीख:{" "}
-                      <strong style={{ color: "#b91c1c" }}>
-                        {formatDateIN(activeItem.lastDate)}
-                      </strong>
-                    </li>
-                  )}
-                  {activeItem.examDateText && (
-                    <li>परीक्षा: {activeItem.examDateText}</li>
-                  )}
-                </ul>
-              </div>
-            )}
-
-            {/* Official Action Link Cards */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
-                gap: 10,
-              }}
-            >
-              {activeItem.shortNoticeUrl && (
-                <a
-                  href={activeItem.shortNoticeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    textDecoration: "none",
-                    padding: "11px 14px",
-                    borderRadius: 12,
-                    background: "#f8fafc",
-                    border: "1.5px solid #cbd5e1",
-                    color: "#0f172a",
-                    fontSize: "0.81rem",
-                    fontWeight: 800,
-                    textAlign: "center",
-                  }}
-                >
-                  Short Notice ↗
-                </a>
-              )}
-              {activeItem.pdfUrl && (
-                <a
-                  href={activeItem.pdfUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    textDecoration: "none",
-                    padding: "11px 14px",
-                    borderRadius: 12,
-                    background: "#f0fdfa",
-                    border: "1.5px solid #5eead4",
-                    color: "#0f766e",
-                    fontSize: "0.81rem",
-                    fontWeight: 800,
-                    textAlign: "center",
-                  }}
-                >
-                  जाहिरात PDF ↗
-                </a>
-              )}
-              {activeItem.applyUrl && (
-                <a
-                  href={activeItem.applyUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    textDecoration: "none",
-                    padding: "11px 14px",
-                    borderRadius: 12,
-                    background: "#b91c1c",
-                    color: "#ffffff",
-                    fontSize: "0.81rem",
-                    fontWeight: 800,
-                    textAlign: "center",
-                  }}
-                >
-                  Apply Online ↗
-                </a>
-              )}
-              <a
-                href={activeItem.officialUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  textDecoration: "none",
-                  padding: "11px 14px",
-                  borderRadius: 12,
-                  background: "#03252e",
-                  color: "#ffffff",
-                  fontSize: "0.81rem",
-                  fontWeight: 800,
-                  textAlign: "center",
-                }}
-              >
-                अधिकृत वेबसाइट ↗
-              </a>
-            </div>
-          </div>
-        </article>
-      )}
-
       {/* Main Feed Cards + Right Sidebar */}
       <div
         style={{
@@ -1612,22 +1826,21 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
           ) : (
             bhartiRows.map((row) => {
               const badge = getTagStyle(row.tag);
-              const isSelected = activeId === row.id;
               return (
                 <article
                   key={row.id}
+                  onClick={() => openPostPage(row.id)}
                   style={{
-                    border: isSelected
-                      ? "2px solid #0f766e"
-                      : "1px solid #dbe6e4",
+                    border: "1px solid #dbe6e4",
                     borderLeft: "4px solid #0f766e",
                     borderRadius: 14,
                     padding: "13px 15px",
-                    background: isSelected ? "#f0fdfa" : "#ffffff",
+                    background: "#ffffff",
                     display: "flex",
                     flexDirection: "column",
                     gap: 8,
                     boxShadow: "0 4px 12px rgba(15, 23, 42, 0.04)",
+                    cursor: "pointer",
                   }}
                 >
                   <div
@@ -1703,7 +1916,10 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
 
                   <button
                     type="button"
-                    onClick={() => setActiveId(row.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openPostPage(row.id);
+                    }}
                     style={{
                       border: "none",
                       background: "transparent",
@@ -1713,6 +1929,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                       fontSize: "0.94rem",
                       fontWeight: 800,
                       lineHeight: 1.35,
+                      cursor: "pointer",
                     }}
                   >
                     {row.title} →
@@ -1740,7 +1957,10 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                   </div>
 
                   {isEditor && (
-                    <div className="adm-user-actions">
+                    <div
+                      className="adm-user-actions"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <button
                         type="button"
                         className="adm-act-amber"
@@ -1815,7 +2035,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                   >
                     <button
                       type="button"
-                      onClick={() => setActiveId(ht.id)}
+                      onClick={() => openPostPage(ht.id)}
                       style={{
                         border: "none",
                         background: "transparent",
@@ -1823,6 +2043,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                         textAlign: "left",
                         color: "#0f172a",
                         fontWeight: 700,
+                        cursor: "pointer",
                       }}
                     >
                       » {ht.title}
@@ -1916,7 +2137,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                   >
                     <button
                       type="button"
-                      onClick={() => setActiveId(resItem.id)}
+                      onClick={() => openPostPage(resItem.id)}
                       style={{
                         border: "none",
                         background: "transparent",
@@ -1924,6 +2145,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                         textAlign: "left",
                         color: "#0f172a",
                         fontWeight: 700,
+                        cursor: "pointer",
                       }}
                     >
                       » {resItem.title}

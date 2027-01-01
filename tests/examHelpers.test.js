@@ -8,6 +8,7 @@ import {
   isExpiredUpdate,
   isSafeHttps,
   mergeExamUpdateFeeds,
+  parseBhartiHashPostId,
   parsePostRows,
   rowsToTextarea,
 } from "../src/utils/examHelpers";
@@ -105,5 +106,14 @@ describe("examHelpers", () => {
   it("formats IST sync timestamps cleanly", () => {
     const stamp = formatSyncStampIN("2027-01-01T01:00:00.000Z");
     expect(stamp).toContain("01/01/2027");
+  });
+
+  it("extracts bharti post IDs from dedicated next-page hashes", () => {
+    expect(parseBhartiHashPostId("#home/bharti/auto-mh-dist-123")).toBe(
+      "auto-mh-dist-123"
+    );
+    expect(parseBhartiHashPostId("#tools/bharti/upd%20456")).toBe("upd 456");
+    expect(parseBhartiHashPostId("#home")).toBe("");
+    expect(parseBhartiHashPostId("#tools/photoSign")).toBe("");
   });
 });
