@@ -4,6 +4,8 @@ import {
   computeTotalPosts,
   formatDateIN,
   formatSyncStampIN,
+  getMarathiSectionLabel,
+  getMarathiTagLabel,
   isClosingSoonUpdate,
   isExpiredUpdate,
   isSafeHttps,
@@ -44,16 +46,27 @@ describe("examHelpers", () => {
     expect(isClosingSoonUpdate({ lastDate: "2027-01-05" }, 7, now)).toBe(false);
   });
 
-  it("builds formatted WhatsApp summary message", () => {
+  it("builds formatted WhatsApp summary message including age limit", () => {
     const msg = buildWhatsAppText([], {
       title: "MPSC Test",
       posts: "500",
+      ageLimit: "18 ते 38 वर्षे",
       lastDate: "2027-02-10",
       officialUrl: "https://mpsc.gov.in",
     });
     expect(msg).toContain("MPSC Test");
+    expect(msg).toContain("वयाची अट: 18 ते 38 वर्षे");
     expect(msg).toContain("10/02/2027");
     expect(msg).toContain("https://mpsc.gov.in");
+  });
+
+  it("maps status tags and section keys to Marathi labels", () => {
+    expect(getMarathiTagLabel("Active")).toBe("अर्ज सुरू");
+    expect(getMarathiTagLabel("Closing Soon")).toBe("लवकरच बंद");
+    expect(getMarathiTagLabel("Last Day")).toBe("आज शेवटची तारीख");
+    expect(getMarathiSectionLabel("Bharti")).toBe("भरती जाहिरात");
+    expect(getMarathiSectionLabel("HallTicket")).toBe("प्रवेशपत्र / वेळापत्रक");
+    expect(getMarathiSectionLabel("Result")).toBe("निकाल / निवड यादी");
   });
 
   it("merges cloud, live, and daily snapshot feeds without duplicates and respects hidden IDs", () => {

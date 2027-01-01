@@ -35,12 +35,14 @@ export default async function handler(req, res) {
   }
 
   try {
-    // Bounded parallel fetch tuned to avoid TLS contention on govt portals
+    // Bounded parallel fetch + Marathi translation tuned for Vercel serverless budget
     const payload = await fetchAllMaharashtraBharti({
-      timeoutMs: 7500,
+      timeoutMs: 5500,
       concurrency: 20,
       includeAllDistricts: true,
       maxItems: 120,
+      translateToMarathi: true,
+      translateTimeoutMs: 2500,
     });
 
     let firebaseSync = null;

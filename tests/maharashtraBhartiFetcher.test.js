@@ -6,7 +6,11 @@ import {
   extractAdvtNo,
   extractApplyUrlFromText,
   extractPostCount,
+  fallbackTranslateToMarathi,
+  inferAgeLimitMarathi,
+  inferQualificationMarathi,
   isFreshEnough,
+  isMostlyMarathi,
   isRelevantOfficialNotice,
   isRelevantRssAlert,
   makeDeterministicId,
@@ -18,6 +22,7 @@ import {
   parseMahagencoHtml,
   parseMmrdaHtml,
   parseS3WaasHtml,
+  translateRecordsToMarathi,
 } from "../lib/maharashtraBhartiFetcher";
 
 const FIXED_NOW = new Date("2027-01-01T12:00:00+05:30").getTime();
@@ -90,6 +95,43 @@ describe("maharashtraBhartiFetcher helpers", () => {
       makeDeterministicId("dist-nagpur", "  kotwal   bharti ")
     );
   });
+
+  it("infers post-specific Marathi age limits and qualifications", () => {
+    expect(inferAgeLimitMarathi("Age limit 21 to 42 years for Officer")).toContain(
+      "21 ते 42 वर्षे"
+    );
+    expect(inferAgeLimitMarathi("Police Patil Recruitment 2026")).toContain("25 ते 45 वर्षे");
+    expect(inferAgeLimitMarathi("Revenue Servant (Kotwal) Recruitment")).toContain("18 ते 40 वर्षे");
+    expect(inferAgeLimitMarathi("Maharashtra Police Bharti Constable")).toContain("18 ते 28 वर्षे");
+    expect(inferAgeLimitMarathi("Zilla Parishad Contractual Medical Officer")).toContain("45–65 वर्षे");
+    expect(inferQualificationMarathi("Laboratory Technician Recruitment")).toContain("DMLT");
+    expect(inferQualificationMarathi("Police Patil Recruitment")).toContain("10वी");
+  });
+
+  it("detects Marathi text and translates English recruitment titles cleanly in offline fallback mode", async () => {
+    expect(isMostlyMarathi("महाराष्ट्र शासन भरती जाहिरात 2027")).toBe(true);
+    expect(isMostlyMarathi("Zilla Parishad Dharashiv Medical Officer Recruitment")).toBe(false);
+    const fb = fallbackTranslateToMarathi(
+      "Zilla Parishad Health Department Contractual Medical Officer Recruitment"
+    );
+    expect(fb).toContain("जिल्हा परिषद");
+    expect(fb).toContain("वैद्यकीय अधिकारी");
+    expect(fb).toContain("भरती");
+
+    const translated = await translateRecordsToMarathi(
+      [
+        {
+          id: "auto-mh-1",
+          title: "Revenue Servant (Kotwal) Recruitment 2026",
+          summary: "District Selection Committee Notification",
+        },
+      ],
+      { enableNetwork: false }
+    );
+    expect(translated[0].originalTitle).toBe("Revenue Servant (Kotwal) Recruitment 2026");
+    expect(translated[0].title).toContain("महसूल सेवक");
+    expect(translated[0].title).toContain("कोतवाल");
+  });
 });
 
 describe("maharashtraBhartiFetcher HTML & RSS parsers", () => {
@@ -131,6 +173,7 @@ describe("maharashtraBhartiFetcher HTML & RSS parsers", () => {
     expect(rows[0].lastDate).toBe("2027-01-03");
     expect(rows[0].pdfUrl).toBe("https://cdnbbsr.s3waas.gov.in/notice.pdf");
     expect(rows[0].applyUrl).toBe("https://kotwalcsn.recruitonline.in/");
+    expect(rows[0].ageLimit).toContain("18 ते 40 वर्षे");
     expect(rows[0].tag).toBe("Closing Soon");
     expect(rows[0].category).toBe("Maharashtra");
   });

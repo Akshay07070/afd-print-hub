@@ -77,6 +77,9 @@ export function buildWhatsAppText(targetList, activeDetail) {
     if (activeDetail.qualification) {
       lines.push(`पात्रता: ${activeDetail.qualification}`);
     }
+    if (activeDetail.ageLimit) {
+      lines.push(`वयाची अट: ${activeDetail.ageLimit}`);
+    }
     if (activeDetail.feeText) lines.push(`फी: ${activeDetail.feeText}`);
     if (activeDetail.lastDate) {
       lines.push(`शेवटची तारीख: ${formatDateIN(activeDetail.lastDate)}`);
@@ -85,13 +88,34 @@ export function buildWhatsAppText(targetList, activeDetail) {
       `अधिकृत लिंक: ${activeDetail.applyUrl || activeDetail.officialUrl}`
     );
   } else {
-    lines.push("*📢 ताज्या भरती, प्रवेशपत्र व निकाल अपडेट्स*");
+    lines.push("*📢 ताज्या महाराष्ट्र भरती, प्रवेशपत्र व निकाल अपडेट्स*");
     (targetList || []).slice(0, 8).forEach((item, i) => {
       const dt = item.lastDate ? ` (अंतिम: ${formatDateIN(item.lastDate)})` : "";
       lines.push(`${i + 1}. *${item.title}*${dt}\n🔗 ${item.officialUrl}`);
     });
   }
   return lines.join("\n");
+}
+
+export function getMarathiTagLabel(tag) {
+  const map = {
+    Active: "अर्ज सुरू",
+    "Closing Soon": "लवकरच बंद",
+    "Last Day": "आज शेवटची तारीख",
+    Extended: "मुदतवाढ",
+    Expired: "मुदत संपली",
+    Updated: "ताजी अपडेट",
+  };
+  return map[tag] || tag || "";
+}
+
+export function getMarathiSectionLabel(section) {
+  const map = {
+    Bharti: "भरती जाहिरात",
+    HallTicket: "प्रवेशपत्र / वेळापत्रक",
+    Result: "निकाल / निवड यादी",
+  };
+  return map[section] || section || "";
 }
 
 function normalizeTitleKey(title) {

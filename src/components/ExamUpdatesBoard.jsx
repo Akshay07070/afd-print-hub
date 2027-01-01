@@ -5,6 +5,8 @@ import {
   computeTotalPosts,
   formatDateIN,
   formatSyncStampIN,
+  getMarathiSectionLabel,
+  getMarathiTagLabel,
   isClosingSoonUpdate,
   isExpiredUpdate,
   isSafeHttps,
@@ -18,10 +20,12 @@ const DB_URL =
   "afdprinthub-default-rtdb.asia-southeast1." +
   "firebasedatabase.app";
 
-const AUTO_FEED_CACHE_KEY = "afd_v5_mh_auto_bharti_v1";
+const AUTO_FEED_CACHE_KEY = "afd_v5_mh_auto_bharti_mr_v2";
 const HIDDEN_AUTO_IDS_KEY = "afd_v5_hidden_auto_exam_ids";
 const DAILY_SNAPSHOT_URL = "/data/maharashtra-bharti.json";
 const LIVE_API_URL = "/api/maharashtra-bharti";
+const DEFAULT_MH_AGE_LIMIT =
+  "खुला प्रवर्ग: 18 ते 38 वर्षे | मागासवर्ग (SC/ST/OBC): 18 ते 43 वर्षे (5 वर्षे सूट)";
 
 const CATEGORY_CHIPS = [
   { id: "All", label: "सर्व महाराष्ट्र (All)" },
@@ -45,10 +49,10 @@ const EMPTY_FORM = {
   postRowsText: "",
   posts: "",
   qualification: "",
-  ageLimit: "",
-  jobLocation: "महाराष्ट्र / संपूर्ण भारत",
+  ageLimit: DEFAULT_MH_AGE_LIMIT,
+  jobLocation: "महाराष्ट्र",
   feeText: "",
-  applyMode: "Online",
+  applyMode: "ऑनलाइन अर्ज",
   startDate: "",
   lastDate: "",
   examDateText: "नंतर कळविण्यात येईल",
@@ -628,11 +632,13 @@ export default function ExamUpdatesBoard({
     const textOk =
       !q ||
       row.title.toLowerCase().includes(q) ||
+      String(row.originalTitle || "").toLowerCase().includes(q) ||
       String(row.category || "").toLowerCase().includes(q) ||
       String(row.department || "").toLowerCase().includes(q) ||
       String(row.sourceName || "").toLowerCase().includes(q) ||
       String(row.jobLocation || "").toLowerCase().includes(q) ||
       String(row.advtNo || "").toLowerCase().includes(q) ||
+      String(row.ageLimit || "").toLowerCase().includes(q) ||
       String(row.qualification || "").toLowerCase().includes(q);
     return catOk && textOk;
   };
@@ -826,7 +832,8 @@ export default function ExamUpdatesBoard({
                         fontWeight: 700,
                       }}
                     >
-                      {activeItem.department || activeItem.category} • {activeItem.section}
+                      {activeItem.department || activeItem.category} •{" "}
+                      {getMarathiSectionLabel(activeItem.section)}
                     </span>
                     {activeItem.autoSynced && (
                       <span
@@ -841,7 +848,7 @@ export default function ExamUpdatesBoard({
                           fontWeight: 800,
                         }}
                       >
-                        🤖 Auto-Synced Daily
+                        🤖 दररोज ऑटो-अपडेट (मराठी)
                       </span>
                     )}
                     {activeItem.tag && (
@@ -856,7 +863,7 @@ export default function ExamUpdatesBoard({
                           fontWeight: 800,
                         }}
                       >
-                        {activeItem.tag}
+                        {getMarathiTagLabel(activeItem.tag)}
                       </span>
                     )}
                   </div>
@@ -871,7 +878,7 @@ export default function ExamUpdatesBoard({
                       className="adm-act-amber"
                       onClick={() => handleEdit(activeItem)}
                     >
-                      Edit Page
+                      संपादित करा (Edit)
                     </button>
                   </div>
                 )}
@@ -927,6 +934,21 @@ export default function ExamUpdatesBoard({
                       }}
                     >
                       एकूण जागा: {activeItem.posts}
+                    </span>
+                  )}
+                  {(activeItem.ageLimit || activeItem.section === "Bharti") && (
+                    <span
+                      style={{
+                        padding: "6px 13px",
+                        borderRadius: 10,
+                        background: "#fffbeb",
+                        border: "1px solid #fde68a",
+                        fontSize: "0.82rem",
+                        fontWeight: 800,
+                        color: "#92400e",
+                      }}
+                    >
+                      🎂 वयाची अट: {activeItem.ageLimit || DEFAULT_MH_AGE_LIMIT}
                     </span>
                   )}
                 </div>
@@ -1006,25 +1028,27 @@ export default function ExamUpdatesBoard({
                         fontSize: "0.82rem",
                       }}
                     >
-                      <div className="muted">शैक्षणिक पात्रता</div>
+                      <div className="muted">🎓 शैक्षणिक पात्रता</div>
                       <strong style={{ color: "#0f172a" }}>
                         {activeItem.qualification}
                       </strong>
                     </div>
                   )}
-                  {activeItem.ageLimit && (
+                  {(activeItem.ageLimit || activeItem.section === "Bharti") && (
                     <div
                       style={{
-                        background: "#f8fafc",
-                        border: "1px solid #e2e8f0",
+                        background: "#fffbeb",
+                        border: "1.5px solid #fde68a",
                         borderRadius: 12,
                         padding: 13,
                         fontSize: "0.82rem",
                       }}
                     >
-                      <div className="muted">वयाची अट</div>
+                      <div style={{ color: "#92400e", fontWeight: 700, marginBottom: 2 }}>
+                        🎂 वयाची अट (Age Limit)
+                      </div>
                       <strong style={{ color: "#0f172a" }}>
-                        {activeItem.ageLimit}
+                        {activeItem.ageLimit || DEFAULT_MH_AGE_LIMIT}
                       </strong>
                     </div>
                   )}
@@ -1038,7 +1062,7 @@ export default function ExamUpdatesBoard({
                         fontSize: "0.82rem",
                       }}
                     >
-                      <div className="muted">नोकरी ठिकाण</div>
+                      <div className="muted">📍 नोकरी ठिकाण</div>
                       <strong style={{ color: "#0f172a" }}>
                         {activeItem.jobLocation}
                       </strong>
@@ -1054,9 +1078,25 @@ export default function ExamUpdatesBoard({
                         fontSize: "0.82rem",
                       }}
                     >
-                      <div className="muted">अर्जाची फी</div>
+                      <div className="muted">💳 अर्जाची फी</div>
                       <strong style={{ color: "#0f172a" }}>
                         {activeItem.feeText}
+                      </strong>
+                    </div>
+                  )}
+                  {activeItem.applyMode && (
+                    <div
+                      style={{
+                        background: "#f8fafc",
+                        border: "1px solid #e2e8f0",
+                        borderRadius: 12,
+                        padding: 13,
+                        fontSize: "0.82rem",
+                      }}
+                    >
+                      <div className="muted">📝 अर्ज पद्धत</div>
+                      <strong style={{ color: "#0f172a" }}>
+                        {activeItem.applyMode}
                       </strong>
                     </div>
                   )}
@@ -1078,13 +1118,13 @@ export default function ExamUpdatesBoard({
                     <ul style={{ marginTop: 6, paddingLeft: 18, lineHeight: 1.8 }}>
                       {activeItem.startDate && (
                         <li>
-                          Online अर्ज सुरू दिनांक:{" "}
+                          अर्ज सुरू दिनांक:{" "}
                           <strong>{formatDateIN(activeItem.startDate)}</strong>
                         </li>
                       )}
                       {activeItem.lastDate && (
                         <li>
-                          Online अर्ज करण्याची शेवटची तारीख:{" "}
+                          अर्ज करण्याची शेवटची तारीख:{" "}
                           <strong style={{ color: "#b91c1c" }}>
                             {formatDateIN(activeItem.lastDate)}
                           </strong>
@@ -1122,7 +1162,7 @@ export default function ExamUpdatesBoard({
                         textAlign: "center",
                       }}
                     >
-                      Short Notice ↗
+                      संक्षिप्त सूचना ↗
                     </a>
                   )}
                   {activeItem.pdfUrl && (
@@ -1161,7 +1201,7 @@ export default function ExamUpdatesBoard({
                         textAlign: "center",
                       }}
                     >
-                      Apply Online ↗
+                      ऑनलाइन अर्ज करा ↗
                     </a>
                   )}
                   <a
@@ -1878,7 +1918,7 @@ export default function ExamUpdatesBoard({
                             fontWeight: 800,
                           }}
                         >
-                          Auto Daily
+                          दररोज ऑटो
                         </span>
                       )}
                       {row.pdfUrl && (
@@ -1909,7 +1949,7 @@ export default function ExamUpdatesBoard({
                           fontWeight: 800,
                         }}
                       >
-                        {row.tag}
+                        {getMarathiTagLabel(row.tag)}
                       </span>
                     )}
                   </div>
@@ -1934,6 +1974,20 @@ export default function ExamUpdatesBoard({
                   >
                     {row.title} →
                   </button>
+
+                  <div
+                    style={{
+                      fontSize: "0.73rem",
+                      color: "#92400e",
+                      background: "#fffbeb",
+                      border: "1px solid #fde68a",
+                      borderRadius: 8,
+                      padding: "4px 9px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    🎂 वयाची अट: {row.ageLimit || DEFAULT_MH_AGE_LIMIT}
+                  </div>
 
                   <div
                     style={{
