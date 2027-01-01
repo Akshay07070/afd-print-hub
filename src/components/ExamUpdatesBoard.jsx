@@ -10,10 +10,22 @@ const EMPTY_FORM = {
   section: "Bharti",
   category: "Maharashtra",
   title: "",
+  advtNo: "",
+  summary: "",
+  postRowsText: "",
   posts: "",
   qualification: "",
+  ageLimit: "",
+  jobLocation: "संपूर्ण भारत / महाराष्ट्र",
+  feeText: "",
+  applyMode: "Online",
+  startDate: "",
   lastDate: "",
+  examDateText: "नंतर कळविण्यात येईल",
   tag: "Active",
+  shortNoticeUrl: "",
+  pdfUrl: "",
+  applyUrl: "",
   officialUrl: "https://",
 };
 
@@ -22,89 +34,106 @@ const DEFAULT_UPDATES = [
     id: "mh-mpsc-portal",
     section: "Bharti",
     category: "Maharashtra",
-    title: "MPSC Rajyaseva व Group B/C — अधिकृत भरती पोर्टल",
-    posts: "अधिकृत जाहिरात पहा",
-    qualification: "पदवी / जाहिरातीनुसार",
+    title: "MPSC राज्यसेवा व गट ब/क — अधिकृत भरती माहिती",
+    advtNo: "अधिकृत सूचना पहा",
+    summary:
+      "महाराष्ट्र लोकसेवा आयोगामार्फत विविध पदांसाठी ऑनलाइन अर्ज प्रक्रिया राबविली जाते. अर्ज करण्यापूर्वी मूळ जाहिरात तपासा.",
+    postRows: [{ name: "विविध संवर्ग पदे", count: "जाहिरातीनुसार" }],
+    posts: "जाहिरातीनुसार",
+    qualification: "पदवी किंवा जाहिरातीनुसार पात्रता",
+    ageLimit: "18 ते 38 वर्षे (राखीव प्रवर्गास सूट)",
+    jobLocation: "महाराष्ट्र",
+    feeText: "खुला प्रवर्ग / मागासवर्ग: अधिकृत सूचनेनुसार",
+    applyMode: "Online",
+    postDate: "2026-12-31",
+    updatedDate: "2027-01-01",
+    startDate: "",
     lastDate: "2027-02-10",
+    examDateText: "नंतर कळविण्यात येईल",
     tag: "Active",
+    shortNoticeUrl: "https://mpsc.gov.in",
+    pdfUrl: "",
+    applyUrl: "https://mpsconline.gov.in",
     officialUrl: "https://mpsc.gov.in",
-  },
-  {
-    id: "central-ssc-portal",
-    section: "Bharti",
-    category: "Central",
-    title: "SSC संयुक्त भरती परीक्षा — अधिकृत अर्ज पोर्टल",
-    posts: "अधिकृत जाहिरात पहा",
-    qualification: "10वी / 12वी / पदवी",
-    lastDate: "2027-01-31",
-    tag: "Active",
-    officialUrl: "https://ssc.gov.in",
   },
   {
     id: "rrb-apply-portal",
     section: "Bharti",
     category: "Railway",
-    title: "रेल्वे भरती मंडळ (RRB) — अधिकृत ऑनलाइन अर्ज",
-    posts: "अधिकृत जाहिरात पहा",
-    qualification: "10वी / ITI / पदवी",
-    lastDate: "2027-02-05",
-    tag: "Extended",
+    title: "रेल्वे भरती मंडळ (RRB) — गट ड व इतर पदे माहिती",
+    advtNo: "अधिकृत CEN सूचना पहा",
+    summary:
+      "भारतीय रेल्वेतील विविध पदांसाठी ऑनलाइन अर्ज मागविले जातात. अचूक पदसंख्या व अटी अधिकृत पोर्टलवर पहाव्यात.",
+    postRows: [
+      { name: "पॉइंट्समन / ट्रॅक मेंटेनर", count: "जाहिरातीनुसार" },
+      { name: "तांत्रिक सहाय्यक पदे", count: "जाहिरातीनुसार" },
+    ],
+    posts: "अधिकृत सूचनेनुसार",
+    qualification: "10वी / ITI (अधिकृत सूचनेनुसार)",
+    ageLimit: "अधिकृत सूचनेनुसार",
+    jobLocation: "संपूर्ण भारत",
+    feeText: "सर्वसाधारण व राखीव प्रवर्ग: सूचनेनुसार",
+    applyMode: "Online",
+    postDate: "2026-12-31",
+    updatedDate: "2027-01-01",
+    startDate: "2027-01-05",
+    lastDate: "2027-02-03",
+    examDateText: "नंतर कळविण्यात येईल",
+    tag: "Active",
+    shortNoticeUrl: "https://rrbapply.gov.in",
+    pdfUrl: "",
+    applyUrl: "https://rrbapply.gov.in",
     officialUrl: "https://rrbapply.gov.in",
-  },
-  {
-    id: "ibps-bank-portal",
-    section: "Bharti",
-    category: "Banking",
-    title: "IBPS बँक भरती (Clerk / PO / SO) — अधिकृत पोर्टल",
-    posts: "अधिकृत जाहिरात पहा",
-    qualification: "कोणत्याही शाखेतील पदवी",
-    lastDate: "2027-01-20",
-    tag: "Closing Soon",
-    officialUrl: "https://ibps.in",
   },
   {
     id: "ht-rrb",
     section: "HallTicket",
     category: "Railway",
-    title: "RRB परीक्षा प्रवेशपत्र व सिटी स्लिप — अधिकृत लिंक",
+    title: "RRB परीक्षा प्रवेशपत्र व सिटी स्लिप — अधिकृत पोर्टल",
+    advtNo: "",
+    summary: "नोंदणी क्रमांक व जन्मतारीख वापरून अधिकृत पोर्टलवरून प्रवेशपत्र डाउनलोड करा.",
+    postRows: [],
     posts: "",
     qualification: "",
+    ageLimit: "",
+    jobLocation: "",
+    feeText: "",
+    applyMode: "Online",
+    postDate: "2026-12-31",
+    updatedDate: "2027-01-01",
+    startDate: "",
     lastDate: "",
+    examDateText: "",
     tag: "",
+    shortNoticeUrl: "",
+    pdfUrl: "",
+    applyUrl: "https://rrbapply.gov.in",
     officialUrl: "https://rrbapply.gov.in",
-  },
-  {
-    id: "ht-ibps",
-    section: "HallTicket",
-    category: "Banking",
-    title: "IBPS कॉल लेटर डाउनलोड — अधिकृत पोर्टल",
-    posts: "",
-    qualification: "",
-    lastDate: "",
-    tag: "",
-    officialUrl: "https://ibps.in",
   },
   {
     id: "res-upsc",
     section: "Result",
     category: "Central",
     title: "UPSC लेखी व अंतिम निकाल PDF — अधिकृत संकेतस्थळ",
+    advtNo: "",
+    summary: "केंद्रीय लोकसेवा आयोगाचे ताजे निकाल अधिकृत वेबसाइटवर उपलब्ध आहेत.",
+    postRows: [],
     posts: "",
     qualification: "",
+    ageLimit: "",
+    jobLocation: "",
+    feeText: "",
+    applyMode: "Online",
+    postDate: "2026-12-31",
+    updatedDate: "2027-01-01",
+    startDate: "",
     lastDate: "",
+    examDateText: "",
     tag: "",
+    shortNoticeUrl: "",
+    pdfUrl: "",
+    applyUrl: "https://upsc.gov.in",
     officialUrl: "https://upsc.gov.in",
-  },
-  {
-    id: "res-mpsc",
-    section: "Result",
-    category: "Maharashtra",
-    title: "MPSC गुणवत्ता यादी व कट-ऑफ — अधिकृत संकेतस्थळ",
-    posts: "",
-    qualification: "",
-    lastDate: "",
-    tag: "",
-    officialUrl: "https://mpsc.gov.in",
   },
 ];
 
@@ -114,49 +143,98 @@ function formatDateIN(isoDate) {
   return `${d}/${m}/${y}`;
 }
 
-function isAllowedOfficialUrl(rawUrl) {
+function isSafeHttps(rawUrl) {
+  if (!rawUrl) return false;
   try {
-    const parsed = new URL(String(rawUrl || "").trim());
-    return parsed.protocol === "https:" && Boolean(parsed.hostname);
+    const u = new URL(String(rawUrl).trim());
+    return u.protocol === "https:" && Boolean(u.hostname);
   } catch {
     return false;
   }
 }
 
+function parsePostRows(text) {
+  return String(text || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.split(/[|:-]/);
+      const name = String(parts[0] || "").trim();
+      const count = String(parts.slice(1).join("-") || "-").trim();
+      return name ? { name, count: count || "-" } : null;
+    })
+    .filter(Boolean);
+}
+
+function rowsToTextarea(postRows) {
+  if (!Array.isArray(postRows) || postRows.length === 0) return "";
+  return postRows.map((r) => `${r.name} | ${r.count}`).join("\n");
+}
+
+function computeTotalPosts(postRows, fallbackText) {
+  if (Array.isArray(postRows) && postRows.length > 0) {
+    let sum = 0;
+    let foundNum = false;
+    postRows.forEach((r) => {
+      const digits = String(r.count || "").replace(/,/g, "").match(/\d+/);
+      if (digits) {
+        sum += Number(digits[0]) || 0;
+        foundNum = true;
+      }
+    });
+    if (foundNum && sum > 0) return sum.toLocaleString("en-IN");
+  }
+  return fallbackText || "अधिकृत सूचनेनुसार";
+}
+
 function checkStoredPremium() {
   try {
     const rawUser = JSON.parse(localStorage.getItem("afd_v5_user") || "null");
-    if (rawUser && rawUser.activePlan) return true;
+    return Boolean(rawUser && rawUser.activePlan);
   } catch {
-    // ignore storage parse error
+    return false;
   }
-  return false;
 }
 
-function buildDigestWhatsAppUrl(rows, targetPhone = "") {
-  const lines = ["*📢 ताज्या भरती, प्रवेशपत्र व निकाल अपडेट्स*"];
-  rows.slice(0, 8).forEach((item, idx) => {
-    const datePart = item.lastDate
-      ? ` (अंतिम दिनांक: ${formatDateIN(item.lastDate)})`
-      : "";
-    lines.push(`${idx + 1}. *${item.title}*${datePart}\n🔗 ${item.officialUrl}`);
-  });
+function buildWhatsAppUrl(targetList, activeDetail, targetPhone = "") {
+  const lines = [];
+  if (activeDetail) {
+    lines.push(`*📢 ${activeDetail.title}*`);
+    if (activeDetail.advtNo) lines.push(`जाहिरात क्र.: ${activeDetail.advtNo}`);
+    if (activeDetail.posts) lines.push(`एकूण जागा: ${activeDetail.posts}`);
+    if (activeDetail.qualification) {
+      lines.push(`पात्रता: ${activeDetail.qualification}`);
+    }
+    if (activeDetail.feeText) lines.push(`फी: ${activeDetail.feeText}`);
+    if (activeDetail.lastDate) {
+      lines.push(`शेवटची तारीख: ${formatDateIN(activeDetail.lastDate)}`);
+    }
+    lines.push(`अधिकृत लिंक: ${activeDetail.applyUrl || activeDetail.officialUrl}`);
+  } else {
+    lines.push("*📢 ताज्या भरती, प्रवेशपत्र व निकाल अपडेट्स*");
+    targetList.slice(0, 8).forEach((item, i) => {
+      const dt = item.lastDate ? ` (अंतिम: ${formatDateIN(item.lastDate)})` : "";
+      lines.push(`${i + 1}. *${item.title}*${dt}\n🔗 ${item.officialUrl}`);
+    });
+  }
 
-  const cleanDigits = String(targetPhone || "")
+  const digits = String(targetPhone || "")
     .replace(/\D/g, "")
     .slice(-10);
-  const recipient = cleanDigits.length === 10 ? `91${cleanDigits}` : "";
-  const query = new URLSearchParams({ text: lines.join("\n\n") }).toString();
+  const recipient = digits.length === 10 ? `91${digits}` : "";
+  const qs = new URLSearchParams({ text: lines.join("\n") }).toString();
   const base = recipient
     ? ["https://wa.me", recipient].join("/")
     : "https://wa.me";
-  return `${base}?${query}`;
+  return `${base}?${qs}`;
 }
 
 export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
   const [items, setItems] = useState(DEFAULT_UPDATES);
   const [selectedCat, setSelectedCat] = useState("All");
   const [searchText, setSearchText] = useState("");
+  const [activeId, setActiveId] = useState("");
   const [showForm, setShowForm] = useState(isEditor);
   const [waNumber, setWaNumber] = useState(
     () => localStorage.getItem("afd_v5_exam_wa") || ""
@@ -182,52 +260,73 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
         }
       })
       .catch(() => {
-        // Offline hone par default official links dikhenge
+        // Offline fallback default items
       });
     return () => {
       alive = false;
     };
   }, []);
 
-  const handleSaveUpdate = async (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     if (!isEditor) return;
     const cleanTitle = form.title.trim();
-    const cleanUrl = form.officialUrl.trim();
+    const cleanOfficial = form.officialUrl.trim();
     if (cleanTitle.length < 5) {
       setNote("Kripya apne shabdon me kam se kam 5 akshar ka title likhein.");
       return;
     }
-    if (!isAllowedOfficialUrl(cleanUrl)) {
-      setNote("Sirf valid https:// official portal link daalein.");
+    if (!isSafeHttps(cleanOfficial)) {
+      setNote("Sirf valid https:// official portal URL daalein.");
       return;
     }
 
+    const parsedRows = parsePostRows(form.postRowsText);
+    const todayIso = new Date().toISOString().slice(0, 10);
     const isEditing = Boolean(form.id);
     const recordId = isEditing ? form.id : `upd-${Date.now()}`;
+    const existing = items.find((x) => x.id === recordId);
+
     const record = {
       id: recordId,
       section: form.section,
       category: form.category,
       title: cleanTitle,
-      posts: form.posts.trim(),
+      advtNo: form.advtNo.trim(),
+      summary: form.summary.trim(),
+      postRows: parsedRows,
+      posts: form.posts.trim() || computeTotalPosts(parsedRows, ""),
       qualification: form.qualification.trim(),
+      ageLimit: form.ageLimit.trim(),
+      jobLocation: form.jobLocation.trim(),
+      feeText: form.feeText.trim(),
+      applyMode: form.applyMode.trim() || "Online",
+      postDate: existing?.postDate || todayIso,
+      updatedDate: todayIso,
+      startDate: form.startDate.trim(),
       lastDate: form.lastDate.trim(),
+      examDateText: form.examDateText.trim(),
       tag: form.tag,
-      officialUrl: cleanUrl,
+      shortNoticeUrl: isSafeHttps(form.shortNoticeUrl)
+        ? form.shortNoticeUrl.trim()
+        : "",
+      pdfUrl: isSafeHttps(form.pdfUrl) ? form.pdfUrl.trim() : "",
+      applyUrl: isSafeHttps(form.applyUrl) ? form.applyUrl.trim() : "",
+      officialUrl: cleanOfficial,
       createdAt: Date.now(),
     };
 
     setItems((prev) =>
       isEditing
-        ? prev.map((row) => (row.id === recordId ? record : row))
+        ? prev.map((r) => (r.id === recordId ? record : r))
         : [record, ...prev]
     );
+    setActiveId(recordId);
     setForm(EMPTY_FORM);
     setNote(
       isEditing
-        ? "Official update save ho gaya — upar WhatsApp button se share karein."
-        : "Naya update publish ho gaya — upar WhatsApp button se share karein."
+        ? "Update save hua aur neeche uska detail page khul gaya."
+        : "Naya update publish hua aur uska detail page khul gaya."
     );
 
     try {
@@ -240,21 +339,33 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
         }
       );
     } catch {
-      setNote("Local list update hui — internet check karke dobara save karein.");
+      setNote("Local list me save hua — internet check karke dobara save karein.");
     }
   };
 
-  const handleEditStart = (row) => {
+  const handleEdit = (row) => {
     if (!isEditor || !row) return;
     setForm({
       id: row.id,
       section: row.section || "Bharti",
       category: row.category || "Maharashtra",
       title: row.title || "",
+      advtNo: row.advtNo || "",
+      summary: row.summary || "",
+      postRowsText: rowsToTextarea(row.postRows),
       posts: row.posts || "",
       qualification: row.qualification || "",
+      ageLimit: row.ageLimit || "",
+      jobLocation: row.jobLocation || "",
+      feeText: row.feeText || "",
+      applyMode: row.applyMode || "Online",
+      startDate: row.startDate || "",
       lastDate: row.lastDate || "",
+      examDateText: row.examDateText || "",
       tag: row.tag || "Active",
+      shortNoticeUrl: row.shortNoticeUrl || "",
+      pdfUrl: row.pdfUrl || "",
+      applyUrl: row.applyUrl || "",
       officialUrl: row.officialUrl || "https://",
     });
     setShowForm(true);
@@ -264,6 +375,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
   const handleDelete = async (id) => {
     if (!isEditor || !id) return;
     setItems((prev) => prev.filter((item) => item.id !== id));
+    if (activeId === id) setActiveId("");
     if (form.id === id) setForm(EMPTY_FORM);
     setNote("Update permanently delete ho gaya.");
     try {
@@ -271,43 +383,43 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
         method: "DELETE",
       });
     } catch {
-      // ignore network error
+      // ignore
     }
   };
 
   const q = searchText.trim().toLowerCase();
   const matches = (row) => {
-    const catMatch = selectedCat === "All" || row.category === selectedCat;
-    const textMatch =
+    const catOk = selectedCat === "All" || row.category === selectedCat;
+    const textOk =
       !q ||
       row.title.toLowerCase().includes(q) ||
       String(row.category || "").toLowerCase().includes(q) ||
       String(row.qualification || "").toLowerCase().includes(q);
-    return catMatch && textMatch;
+    return catOk && textOk;
   };
 
   const filteredAll = items.filter(matches);
   const bhartiRows = filteredAll.filter((i) => i.section === "Bharti");
   const hallTickets = filteredAll.filter((i) => i.section === "HallTicket");
   const results = filteredAll.filter((i) => i.section === "Result");
+  const activeItem = items.find((i) => i.id === activeId) || null;
 
-  const handleSingleWhatsAppSend = () => {
+  const handleSingleWhatsApp = () => {
     if (!hasPremium) {
-      setNote("WhatsApp share sirf Premium Plan users ke liye hai — pehle Premium buy karein.");
+      setNote(
+        "WhatsApp share sirf Premium Plan buy karne ke baad unlock hota hai."
+      );
       window.location.hash = "#premium";
       return;
     }
-    if (filteredAll.length === 0) {
-      setNote("Bhejne ke liye kam se kam 1 update hona chahiye.");
-      return;
-    }
     const targetPhone = waNumber || user?.phone || "";
-    const waUrl = buildDigestWhatsAppUrl(filteredAll, targetPhone);
-    window.open(waUrl, "_blank", "noopener,noreferrer");
+    const url = buildWhatsAppUrl(filteredAll, activeItem, targetPhone);
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   return (
     <section className="panel stack">
+      {/* Header + Single WhatsApp Action */}
       <div
         style={{
           display: "flex",
@@ -318,11 +430,11 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
         }}
       >
         <div>
-          <h3 style={{ fontSize: "1.06rem", fontWeight: 800, color: "#03252e" }}>
-            📋 Bharti, प्रवेशपत्र (Hall Ticket) व निकाल Board
+          <h3 style={{ fontSize: "1.08rem", fontWeight: 800, color: "#03252e" }}>
+            📋 भरती, प्रवेशपत्र व निकाल माहिती केंद्र
           </h3>
           <p className="muted">
-            Apne shabdon me short facts summary + seedha official government link
+            Kisi bhi update par click karein — poora post table, fee, dates aur official links khulenge
           </p>
         </div>
 
@@ -332,12 +444,12 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
             placeholder="Bharti ya exam search..."
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
-            style={{ width: 200 }}
+            style={{ width: 195 }}
           />
           <select
             value={selectedCat}
             onChange={(e) => setSelectedCat(e.target.value)}
-            style={{ width: 155 }}
+            style={{ width: 150 }}
           >
             <option value="All">All Categories</option>
             <option value="Maharashtra">Maharashtra</option>
@@ -349,10 +461,8 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
           <button
             type="button"
             className="adm-act-teal"
-            style={{
-              background: hasPremium ? "#16a34a" : "#64748b",
-            }}
-            onClick={handleSingleWhatsAppSend}
+            style={{ background: hasPremium ? "#16a34a" : "#64748b" }}
+            onClick={handleSingleWhatsApp}
           >
             {hasPremium
               ? "📲 WhatsApp par Bhejein"
@@ -367,7 +477,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                 setShowForm((v) => !v);
               }}
             >
-              {showForm ? "Hide Form" : "+ Add Update"}
+              {showForm ? "Hide Form" : "+ Add Bharti Page"}
             </button>
           )}
         </div>
@@ -382,8 +492,9 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
         </div>
       )}
 
+      {/* Admin Add / Edit Full Bharti Detail Form */}
       {isEditor && showForm && (
-        <form className="sdesk-setup-grid" onSubmit={handleSaveUpdate}>
+        <form className="sdesk-setup-grid" onSubmit={handleSave}>
           <label>
             Section
             <select
@@ -392,7 +503,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                 setForm((p) => ({ ...p, section: e.target.value }))
               }
             >
-              <option value="Bharti">Bharti Table</option>
+              <option value="Bharti">Bharti Detail Page</option>
               <option value="HallTicket">प्रवेशपत्र (Hall Ticket)</option>
               <option value="Result">निकाल (Result)</option>
             </select>
@@ -416,7 +527,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
             Apna Original Title (Doosri website ka text copy na karein)
             <input
               type="text"
-              placeholder="Udaharan: Maharashtra Talathi Bharti 2027 — Online Form"
+              placeholder="Udaharan: रेल्वे गट ड भरती 2027 — अधिकृत तपशील"
               value={form.title}
               onChange={(e) =>
                 setForm((p) => ({ ...p, title: e.target.value }))
@@ -424,21 +535,54 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
             />
           </label>
           <label>
-            Total Posts / Short Note
+            जाहिरात क्र. (Advt No.)
             <input
               type="text"
-              placeholder="120 Pads"
+              placeholder="CEN No. 10/2026"
+              value={form.advtNo}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, advtNo: e.target.value }))
+              }
+            />
+          </label>
+          <label>
+            एकूण जागा (Total Posts)
+            <input
+              type="text"
+              placeholder="Khali rakhne par table se auto-total hoga"
               value={form.posts}
               onChange={(e) =>
                 setForm((p) => ({ ...p, posts: e.target.value }))
               }
             />
           </label>
+          <label style={{ gridColumn: "1 / -1" }}>
+            संक्षिप्त माहिती (Apne shabdon me 1–2 line)
+            <textarea
+              rows={2}
+              placeholder="Apni bhasha me short facts likhein..."
+              value={form.summary}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, summary: e.target.value }))
+              }
+            />
+          </label>
+          <label style={{ gridColumn: "1 / -1" }}>
+            पदाचे नाव व पद संख्या (Har line par: पदाचे नाव | संख्या)
+            <textarea
+              rows={3}
+              placeholder={"पॉइंट्समन | 12000\nअसिस्टंट TL & AC | 500\nऑफिस असिस्टंट | 100"}
+              value={form.postRowsText}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, postRowsText: e.target.value }))
+              }
+            />
+          </label>
           <label>
-            Patrata (Qualification)
+            शैक्षणिक पात्रता
             <input
               type="text"
-              placeholder="10वी / 12वी / पदवी"
+              placeholder="10वी उत्तीर्ण / ITI / पदवी"
               value={form.qualification}
               onChange={(e) =>
                 setForm((p) => ({ ...p, qualification: e.target.value }))
@@ -446,12 +590,66 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
             />
           </label>
           <label>
-            Last Date
+            वयाची अट
+            <input
+              type="text"
+              placeholder="18 ते 33 वर्षे"
+              value={form.ageLimit}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, ageLimit: e.target.value }))
+              }
+            />
+          </label>
+          <label>
+            नोकरी ठिकाण
+            <input
+              type="text"
+              placeholder="संपूर्ण भारत / महाराष्ट्र"
+              value={form.jobLocation}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, jobLocation: e.target.value }))
+              }
+            />
+          </label>
+          <label>
+            अर्जाची फी
+            <input
+              type="text"
+              placeholder="GEN/OBC: ₹500 | SC/ST/महिला: ₹250"
+              value={form.feeText}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, feeText: e.target.value }))
+              }
+            />
+          </label>
+          <label>
+            Online अर्ज सुरू तारीख
+            <input
+              type="date"
+              value={form.startDate}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, startDate: e.target.value }))
+              }
+            />
+          </label>
+          <label>
+            Online अर्ज शेवटची तारीख
             <input
               type="date"
               value={form.lastDate}
               onChange={(e) =>
                 setForm((p) => ({ ...p, lastDate: e.target.value }))
+              }
+            />
+          </label>
+          <label>
+            परीक्षा दिनांक / टीप
+            <input
+              type="text"
+              placeholder="नंतर कळविण्यात येईल"
+              value={form.examDateText}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, examDateText: e.target.value }))
               }
             />
           </label>
@@ -468,7 +666,40 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
             </select>
           </label>
           <label>
-            Official Government / Board URL (https://)
+            Short Notice Link (Optional https://)
+            <input
+              type="url"
+              placeholder="https://..."
+              value={form.shortNoticeUrl}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, shortNoticeUrl: e.target.value }))
+              }
+            />
+          </label>
+          <label>
+            जाहिरात PDF Link (Optional https://)
+            <input
+              type="url"
+              placeholder="https://..."
+              value={form.pdfUrl}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, pdfUrl: e.target.value }))
+              }
+            />
+          </label>
+          <label>
+            Apply Online Link (Optional https://)
+            <input
+              type="url"
+              placeholder="https://..."
+              value={form.applyUrl}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, applyUrl: e.target.value }))
+              }
+            />
+          </label>
+          <label>
+            अधिकृत वेबसाइट URL (Required https://)
             <input
               type="url"
               placeholder="https://mpsc.gov.in"
@@ -478,8 +709,8 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
               }
             />
           </label>
-          <label>
-            Default WhatsApp Number (Optional — khali rakhne par group picker khulega)
+          <label style={{ gridColumn: "1 / -1" }}>
+            Premium WhatsApp Number (Optional — khali rakhne par group/contact picker khulega)
             <input
               type="tel"
               maxLength={12}
@@ -493,11 +724,318 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
             />
           </label>
           <button type="submit" className="sdesk-btn-primary">
-            {form.id ? "💾 Update Save Karein" : "💾 Publish Official Update"}
+            {form.id
+              ? "💾 Update Save Karein & Preview Dekhein"
+              : "💾 Publish Bharti Detail Page"}
           </button>
         </form>
       )}
 
+      {/* Full Notification Detail Sheet (Original Design) */}
+      {activeItem && (
+        <article
+          style={{
+            border: "1.5px solid #99f6e4",
+            borderRadius: 16,
+            overflow: "hidden",
+            background: "#ffffff",
+          }}
+        >
+          <div
+            style={{
+              background: "linear-gradient(125deg, #03252e 0%, #0f766e 100%)",
+              color: "#ffffff",
+              padding: "16px 18px",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+            }}
+          >
+            <div>
+              <span
+                style={{
+                  display: "inline-block",
+                  background: "rgba(255,255,255,0.18)",
+                  borderRadius: 999,
+                  padding: "2px 10px",
+                  fontSize: "0.7rem",
+                  fontWeight: 700,
+                  marginBottom: 4,
+                }}
+              >
+                {activeItem.category} • {activeItem.section}
+              </span>
+              <h2 style={{ fontSize: "1.12rem", fontWeight: 800 }}>
+                {activeItem.title}
+              </h2>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              {isEditor && (
+                <button
+                  type="button"
+                  className="adm-act-amber"
+                  onClick={() => handleEdit(activeItem)}
+                >
+                  Edit Page
+                </button>
+              )}
+              <button
+                type="button"
+                className="sdesk-edit-pill"
+                onClick={() => setActiveId("")}
+              >
+                ← सर्व यादी
+              </button>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              gap: 8,
+              padding: "8px 18px",
+              background: "#f0fdfa",
+              borderBottom: "1px solid #ccfbf1",
+              fontSize: "0.75rem",
+              color: "#0f766e",
+              fontWeight: 700,
+            }}
+          >
+            <span>Post Date: {formatDateIN(activeItem.postDate)}</span>
+            <span>Last Update: {formatDateIN(activeItem.updatedDate)}</span>
+          </div>
+
+          <div className="stack" style={{ padding: 18 }}>
+            {activeItem.advtNo && (
+              <div style={{ fontSize: "0.86rem", fontWeight: 700 }}>
+                जाहिरात क्र.:{" "}
+                <span style={{ color: "#0f766e" }}>{activeItem.advtNo}</span>
+              </div>
+            )}
+            {activeItem.posts && (
+              <div style={{ fontSize: "0.88rem", fontWeight: 800 }}>
+                एकूण जागा:{" "}
+                <span style={{ color: "#03252e" }}>{activeItem.posts}</span>
+              </div>
+            )}
+            {activeItem.summary && (
+              <p style={{ fontSize: "0.84rem", lineHeight: 1.6, color: "#334155" }}>
+                {activeItem.summary}
+              </p>
+            )}
+
+            {/* Post Breakdown Table */}
+            {Array.isArray(activeItem.postRows) &&
+              activeItem.postRows.length > 0 && (
+                <div className="adm-table-wrap">
+                  <table className="adm-table">
+                    <thead>
+                      <tr>
+                        <th>पद क्र.</th>
+                        <th>पदाचे नाव</th>
+                        <th>पद संख्या</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activeItem.postRows.map((pr, idx) => (
+                        <tr key={`${pr.name}-${idx}`}>
+                          <td>{idx + 1}</td>
+                          <td>{pr.name}</td>
+                          <td>
+                            <strong>{pr.count}</strong>
+                          </td>
+                        </tr>
+                      ))}
+                      <tr>
+                        <td colSpan={2}>
+                          <strong>एकूण (Total)</strong>
+                        </td>
+                        <td>
+                          <strong>
+                            {computeTotalPosts(
+                              activeItem.postRows,
+                              activeItem.posts
+                            )}
+                          </strong>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+            {/* Key Facts List */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+                gap: 10,
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+                borderRadius: 12,
+                padding: 12,
+                fontSize: "0.82rem",
+              }}
+            >
+              {activeItem.qualification && (
+                <div>
+                  <strong>शैक्षणिक पात्रता:</strong>{" "}
+                  <span>{activeItem.qualification}</span>
+                </div>
+              )}
+              {activeItem.ageLimit && (
+                <div>
+                  <strong>वयाची अट:</strong> <span>{activeItem.ageLimit}</span>
+                </div>
+              )}
+              {activeItem.jobLocation && (
+                <div>
+                  <strong>नोकरी ठिकाण:</strong>{" "}
+                  <span>{activeItem.jobLocation}</span>
+                </div>
+              )}
+              {activeItem.feeText && (
+                <div>
+                  <strong>अर्जाची फी:</strong> <span>{activeItem.feeText}</span>
+                </div>
+              )}
+              <div>
+                <strong>अर्ज करण्याची पद्धत:</strong>{" "}
+                <span>{activeItem.applyMode || "Online"}</span>
+              </div>
+            </div>
+
+            {/* Important Dates */}
+            {(activeItem.startDate ||
+              activeItem.lastDate ||
+              activeItem.examDateText) && (
+              <div
+                style={{
+                  borderLeft: "4px solid #0f766e",
+                  background: "#f0fdfa",
+                  padding: "10px 14px",
+                  borderRadius: 10,
+                  fontSize: "0.82rem",
+                }}
+              >
+                <strong style={{ color: "#03252e" }}>महत्वाच्या तारखा:</strong>
+                <ul style={{ marginTop: 6, paddingLeft: 18, lineHeight: 1.7 }}>
+                  {activeItem.startDate && (
+                    <li>
+                      Online अर्ज सुरू दिनांक:{" "}
+                      <strong>{formatDateIN(activeItem.startDate)}</strong>
+                    </li>
+                  )}
+                  {activeItem.lastDate && (
+                    <li>
+                      Online अर्ज करण्याची शेवटची तारीख:{" "}
+                      <strong style={{ color: "#b91c1c" }}>
+                        {formatDateIN(activeItem.lastDate)}
+                      </strong>
+                    </li>
+                  )}
+                  {activeItem.examDateText && (
+                    <li>परीक्षा: {activeItem.examDateText}</li>
+                  )}
+                </ul>
+              </div>
+            )}
+
+            {/* Official Links Table */}
+            <div className="adm-table-wrap">
+              <table className="adm-table">
+                <thead>
+                  <tr>
+                    <th colSpan={2} style={{ textAlign: "center" }}>
+                      महत्वाच्या अधिकृत लिंक्स (Official Links)
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <strong>Short Notice</strong>
+                    </td>
+                    <td>
+                      {activeItem.shortNoticeUrl ? (
+                        <a
+                          href={activeItem.shortNoticeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: "#0f766e", fontWeight: 800 }}
+                        >
+                          पहा ↗
+                        </a>
+                      ) : (
+                        <span className="muted">लवकरच उपलब्ध</span>
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <strong>अधिकृत जाहिरात (PDF)</strong>
+                    </td>
+                    <td>
+                      {activeItem.pdfUrl ? (
+                        <a
+                          href={activeItem.pdfUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: "#0f766e", fontWeight: 800 }}
+                        >
+                          PDF पहा ↗
+                        </a>
+                      ) : (
+                        <span className="muted">लवकरच उपलब्ध</span>
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <strong>Online अर्ज (Apply)</strong>
+                    </td>
+                    <td>
+                      {activeItem.applyUrl ? (
+                        <a
+                          href={activeItem.applyUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: "#b91c1c", fontWeight: 800 }}
+                        >
+                          Apply Online ↗
+                        </a>
+                      ) : (
+                        <span className="muted">लवकरच उपलब्ध</span>
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <strong>अधिकृत वेबसाइट</strong>
+                    </td>
+                    <td>
+                      <a
+                        href={activeItem.officialUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: "#0f766e", fontWeight: 800 }}
+                      >
+                        भेट द्या ↗
+                      </a>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </article>
+      )}
+
+      {/* Main Listing + Right Sidebar */}
       <div
         style={{
           display: "grid",
@@ -510,7 +1048,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
           <table className="adm-table">
             <thead>
               <tr>
-                <th>BHARTI / POST</th>
+                <th>BHARTI / POST (CLICK FOR FULL PAGE)</th>
                 <th>LAST DATE</th>
                 {isEditor && <th>ACTION</th>}
               </tr>
@@ -526,18 +1064,21 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                 bhartiRows.map((row) => (
                   <tr key={row.id}>
                     <td>
-                      <a
-                        href={row.officialUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => setActiveId(row.id)}
                         style={{
+                          border: "none",
+                          background: "transparent",
+                          padding: 0,
+                          textAlign: "left",
                           color: "#03252e",
-                          fontWeight: 700,
-                          textDecoration: "none",
+                          fontWeight: 800,
+                          fontSize: "0.84rem",
                         }}
                       >
-                        {row.title} ↗
-                      </a>
+                        {row.title} →
+                      </button>
                       <div
                         style={{
                           marginTop: 4,
@@ -561,9 +1102,6 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                         </span>
                         {row.posts && (
                           <span className="muted">{row.posts}</span>
-                        )}
-                        {row.qualification && (
-                          <span className="muted">• {row.qualification}</span>
                         )}
                       </div>
                     </td>
@@ -594,7 +1132,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                           <button
                             type="button"
                             className="adm-act-amber"
-                            onClick={() => handleEditStart(row)}
+                            onClick={() => handleEdit(row)}
                           >
                             Edit
                           </button>
@@ -659,20 +1197,26 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                     gap: 8,
                   }}
                 >
-                  <a
-                    href={ht.officialUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ color: "#0f172a", fontWeight: 600 }}
+                  <button
+                    type="button"
+                    onClick={() => setActiveId(ht.id)}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      padding: 0,
+                      textAlign: "left",
+                      color: "#0f172a",
+                      fontWeight: 600,
+                    }}
                   >
                     » {ht.title}
-                  </a>
+                  </button>
                   {isEditor && (
                     <div style={{ display: "flex", gap: 4 }}>
                       <button
                         type="button"
                         className="adm-act-amber"
-                        onClick={() => handleEditStart(ht)}
+                        onClick={() => handleEdit(ht)}
                       >
                         Edit
                       </button>
@@ -733,20 +1277,26 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                     gap: 8,
                   }}
                 >
-                  <a
-                    href={resItem.officialUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ color: "#0f172a", fontWeight: 600 }}
+                  <button
+                    type="button"
+                    onClick={() => setActiveId(resItem.id)}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      padding: 0,
+                      textAlign: "left",
+                      color: "#0f172a",
+                      fontWeight: 600,
+                    }}
                   >
                     » {resItem.title}
-                  </a>
+                  </button>
                   {isEditor && (
                     <div style={{ display: "flex", gap: 4 }}>
                       <button
                         type="button"
                         className="adm-act-amber"
-                        onClick={() => handleEditStart(resItem)}
+                        onClick={() => handleEdit(resItem)}
                       >
                         Edit
                       </button>
