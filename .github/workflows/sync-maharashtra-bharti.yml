@@ -1,4 +1,4 @@
-name: Daily Maharashtra Govt Bharti Auto-Sync
+name: Daily Govt Bharti Auto-Sync (MH + Central, Banking, Army/Agniveer, Railway)
 
 on:
   schedule:
@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Fetch daily Maharashtra Government recruitments
+      - name: Fetch daily Maharashtra, Central, Banking, Army/Agniveer & Railway recruitments
         env:
           VITE_FIREBASE_DB_URL: ${{ secrets.VITE_FIREBASE_DB_URL }}
           FIREBASE_DB_AUTH: ${{ secrets.FIREBASE_DB_AUTH }}
@@ -30,12 +30,12 @@ jobs:
       - name: Commit and push updated daily feed
         run: |
           if git diff --quiet public/data/maharashtra-bharti.json src/data/maharashtraBhartiSnapshot.json; then
-            echo "No changes in daily Maharashtra recruitment data."
+            echo "No changes in daily recruitment data."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add public/data/maharashtra-bharti.json src/data/maharashtraBhartiSnapshot.json
           DATE_IST=$(TZ="Asia/Kolkata" date "+%Y-%m-%d %H:%M IST")
-          git commit -m "chore(bharti): daily auto-sync Maharashtra govt recruitment ($DATE_IST)"
+          git commit -m "chore(bharti): daily auto-sync MH + Central/Banking/Defence/Railway ($DATE_IST)"
           git push

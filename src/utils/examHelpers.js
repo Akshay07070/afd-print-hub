@@ -88,7 +88,7 @@ export function buildWhatsAppText(targetList, activeDetail) {
       `अधिकृत लिंक: ${activeDetail.applyUrl || activeDetail.officialUrl}`
     );
   } else {
-    lines.push("*📢 ताज्या महाराष्ट्र भरती, प्रवेशपत्र व निकाल अपडेट्स*");
+    lines.push("*📢 ताज्या महाराष्ट्र व केंद्र शासन, बँकिंग, आर्मी/अग्निवीर व रेल्वे भरती अपडेट्स*");
     (targetList || []).slice(0, 8).forEach((item, i) => {
       const dt = item.lastDate ? ` (अंतिम: ${formatDateIN(item.lastDate)})` : "";
       lines.push(`${i + 1}. *${item.title}*${dt}\n🔗 ${item.officialUrl}`);
@@ -116,6 +116,29 @@ export function getMarathiSectionLabel(section) {
     Result: "निकाल / निवड यादी",
   };
   return map[section] || section || "";
+}
+
+export function getMarathiCategoryLabel(category) {
+  const map = {
+    Maharashtra: "महाराष्ट्र शासन",
+    Central: "केंद्र शासन",
+    Banking: "बँकिंग",
+    Defence: "आर्मी / अग्निवीर",
+    Railway: "रेल्वे (RRB)",
+  };
+  return map[category] || category || "शासकीय भरती";
+}
+
+export function getDefaultAgeLimitForCategory(category) {
+  const map = {
+    Central: "खुला प्रवर्ग: 18 ते 30/35 वर्षे | OBC: +3 वर्षे, SC/ST: +5 वर्षे सूट",
+    Banking: "खुला प्रवर्ग: 20 ते 28/30 वर्षे | OBC: +3 वर्षे, SC/ST: +5 वर्षे सूट",
+    Defence: "17.5 ते 25 वर्षे (अग्निवीर: 17.5–21 वर्षे | पदानुसार अधिकृत जाहिरात पहा)",
+    Railway: "खुला प्रवर्ग: 18 ते 33/36 वर्षे | OBC: +3 वर्षे, SC/ST: +5 वर्षे सूट",
+    Maharashtra:
+      "खुला प्रवर्ग: 18 ते 38 वर्षे | मागासवर्ग (SC/ST/OBC): 18 ते 43 वर्षे (5 वर्षे सूट)",
+  };
+  return map[category] || map.Maharashtra;
 }
 
 function normalizeTitleKey(title) {
@@ -168,8 +191,16 @@ export function mergeExamUpdateFeeds({
     if (!expired) s += 1000;
     if (!row.autoSynced) s += 300; // Manual admin posts stay prominent
     if (isClosingSoonUpdate(row, 7, nowMs)) s += 180;
-    if (row.category === "Maharashtra") s += 120;
-    if (row.subCategory === "StatePSU") s += 60;
+    if (
+      row.subCategory === "StatePSU" ||
+      row.subCategory === "CentralPSU" ||
+      row.category === "Banking" ||
+      row.category === "Defence" ||
+      row.category === "Central" ||
+      row.category === "Railway"
+    ) {
+      s += 60;
+    }
     return s;
   };
 

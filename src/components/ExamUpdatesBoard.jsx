@@ -5,6 +5,8 @@ import {
   computeTotalPosts,
   formatDateIN,
   formatSyncStampIN,
+  getDefaultAgeLimitForCategory,
+  getMarathiCategoryLabel,
   getMarathiSectionLabel,
   getMarathiTagLabel,
   isClosingSoonUpdate,
@@ -20,7 +22,7 @@ const DB_URL =
   "afdprinthub-default-rtdb.asia-southeast1." +
   "firebasedatabase.app";
 
-const AUTO_FEED_CACHE_KEY = "afd_v5_mh_auto_bharti_mr_v2";
+const AUTO_FEED_CACHE_KEY = "afd_v5_all_gov_bharti_mr_v3";
 const HIDDEN_AUTO_IDS_KEY = "afd_v5_hidden_auto_exam_ids";
 const DAILY_SNAPSHOT_URL = "/data/maharashtra-bharti.json";
 const LIVE_API_URL = "/api/maharashtra-bharti";
@@ -28,15 +30,15 @@ const DEFAULT_MH_AGE_LIMIT =
   "खुला प्रवर्ग: 18 ते 38 वर्षे | मागासवर्ग (SC/ST/OBC): 18 ते 43 वर्षे (5 वर्षे सूट)";
 
 const CATEGORY_CHIPS = [
-  { id: "All", label: "सर्व महाराष्ट्र (All)" },
+  { id: "All", label: "सर्व (All)" },
   { id: "ClosingSoon", label: "⏰ लवकरच बंद" },
+  { id: "Central", label: "🇮🇳 केंद्र शासन" },
+  { id: "Banking", label: "🏦 बँकिंग" },
+  { id: "Defence", label: "🪖 आर्मी / अग्निवीर" },
+  { id: "Railway", label: "🚆 रेल्वे" },
+  { id: "Maharashtra", label: "महाराष्ट्र" },
   { id: "StatePSU", label: "🏛️ राज्य व महामंडळे" },
   { id: "District", label: "📍 जिल्हा भरती" },
-  { id: "Maharashtra", label: "महाराष्ट्र" },
-  { id: "Central", label: "केंद्र शासन" },
-  { id: "Railway", label: "रेल्वे" },
-  { id: "Banking", label: "बँकिंग" },
-  { id: "Defence", label: "संरक्षण" },
 ];
 
 const EMPTY_FORM = {
@@ -195,6 +197,22 @@ function getTagStyle(tag) {
   };
 }
 
+function getCategoryBadgeStyle(category) {
+  if (category === "Central") {
+    return { bg: "#eef2ff", border: "#c7d2fe", color: "#3730a3", accent: "#4338ca" };
+  }
+  if (category === "Banking") {
+    return { bg: "#ecfdf5", border: "#a7f3d0", color: "#065f46", accent: "#059669" };
+  }
+  if (category === "Defence") {
+    return { bg: "#fefce8", border: "#fde047", color: "#854d0e", accent: "#a16207" };
+  }
+  if (category === "Railway") {
+    return { bg: "#f0f9ff", border: "#bae6fd", color: "#0369a1", accent: "#0284c7" };
+  }
+  return { bg: "#f0fdfa", border: "#99f6e4", color: "#0f766e", accent: "#0f766e" };
+}
+
 function checkStoredPremium() {
   try {
     const rawUser = JSON.parse(localStorage.getItem("afd_v5_user") || "null");
@@ -237,7 +255,7 @@ function saveCachedAutoFeed(payload) {
         generatedAtIST: payload.generatedAtIST || formatSyncStampIN(payload.generatedAt || Date.now()),
         sourcesSucceeded: Number(payload.sourcesSucceeded) || 0,
         sourcesChecked: Number(payload.sourcesChecked) || 0,
-        items: payload.items.slice(0, 120),
+        items: payload.items.slice(0, 150),
       })
     );
   } catch {
@@ -471,13 +489,13 @@ export default function ExamUpdatesBoard({
       const result = await loadAllFeeds({ forceLive: true, pushCloud: isEditor });
       if (result.liveCount > 0) {
         setNote(
-          `✅ महाराष्ट्र शासनाचे ${result.liveCount} ताजे अपडेट्स लाइव्ह सिंक झाले!${
+          `✅ महाराष्ट्र व केंद्र शासन, बँकिंग, आर्मी/अग्निवीर व रेल्वेचे ${result.liveCount} ताजे अपडेट्स लाइव्ह सिंक झाले!${
             result.syncedFirebase ? " (Cloud DB अपडेट झाले)" : ""
           }`
         );
       } else if (result.snapshotCount > 0) {
         setNote(
-          `✅ दैनिक महाराष्ट्र शासन फीडमधील ${result.snapshotCount} अपडेट्स अद्यतनित आहेत.`
+          `✅ दैनिक ऑटो-फीडमधील ${result.snapshotCount} सरकारी भरती व परीक्षा अपडेट्स अद्यतनित आहेत.`
         );
       } else {
         setNote("इंटरनेट तपासा — जतन केलेली यादी दाखवली आहे.");
@@ -511,7 +529,7 @@ export default function ExamUpdatesBoard({
       id: recordId,
       section: form.section,
       category: form.category,
-      subCategory: existing?.subCategory || (form.category === "Maharashtra" ? "StatePSU" : ""),
+      subCategory: existing?.subCategory || (form.category === "Maharashtra" ? "StatePSU" : form.category),
       department: existing?.department || "",
       title: cleanTitle,
       advtNo: form.advtNo.trim(),
@@ -616,24 +634,36 @@ export default function ExamUpdatesBoard({
   };
 
   const expiredCount = items.filter((row) => isExpiredUpdate(row)).length;
+  const visiblePool = showExpired
+    ? items
+    : items.filter((row) => !isExpiredUpdate(row));
+
+  const matchesCategory = (row, catId) =>
+    catId === "All"
+      ? true
+      : catId === "ClosingSoon"
+      ? isClosingSoonUpdate(row, 7)
+      : catId === "StatePSU"
+      ? row.category === "Maharashtra" && row.subCategory === "StatePSU"
+      : catId === "District"
+      ? row.category === "Maharashtra" && row.subCategory === "District"
+      : row.category === catId;
+
+  const chipCounts = CATEGORY_CHIPS.reduce((acc, chip) => {
+    acc[chip.id] = visiblePool.filter((row) => matchesCategory(row, chip.id)).length;
+    return acc;
+  }, {});
+
   const q = searchText.trim().toLowerCase();
   const matches = (row) => {
     if (!showExpired && isExpiredUpdate(row)) return false;
-    const catOk =
-      selectedCat === "All"
-        ? true
-        : selectedCat === "ClosingSoon"
-        ? isClosingSoonUpdate(row, 7)
-        : selectedCat === "StatePSU"
-        ? row.category === "Maharashtra" && row.subCategory === "StatePSU"
-        : selectedCat === "District"
-        ? row.category === "Maharashtra" && row.subCategory === "District"
-        : row.category === selectedCat;
+    const catOk = matchesCategory(row, selectedCat);
     const textOk =
       !q ||
       row.title.toLowerCase().includes(q) ||
       String(row.originalTitle || "").toLowerCase().includes(q) ||
       String(row.category || "").toLowerCase().includes(q) ||
+      getMarathiCategoryLabel(row.category).toLowerCase().includes(q) ||
       String(row.department || "").toLowerCase().includes(q) ||
       String(row.sourceName || "").toLowerCase().includes(q) ||
       String(row.jobLocation || "").toLowerCase().includes(q) ||
@@ -658,6 +688,11 @@ export default function ExamUpdatesBoard({
             item.section === activeItem.section &&
             !isExpiredUpdate(item)
         )
+        .sort((a, b) => {
+          const sameCatA = a.category === activeItem.category ? 1 : 0;
+          const sameCatB = b.category === activeItem.category ? 1 : 0;
+          return sameCatB - sameCatA;
+        })
         .slice(0, 4)
     : [];
 
@@ -948,7 +983,9 @@ export default function ExamUpdatesBoard({
                         color: "#92400e",
                       }}
                     >
-                      🎂 वयाची अट: {activeItem.ageLimit || DEFAULT_MH_AGE_LIMIT}
+                      🎂 वयाची अट:{" "}
+                      {activeItem.ageLimit ||
+                        getDefaultAgeLimitForCategory(activeItem.category)}
                     </span>
                   )}
                 </div>
@@ -1048,7 +1085,8 @@ export default function ExamUpdatesBoard({
                         🎂 वयाची अट (Age Limit)
                       </div>
                       <strong style={{ color: "#0f172a" }}>
-                        {activeItem.ageLimit || DEFAULT_MH_AGE_LIMIT}
+                        {activeItem.ageLimit ||
+                          getDefaultAgeLimitForCategory(activeItem.category)}
                       </strong>
                     </div>
                   )}
@@ -1228,7 +1266,7 @@ export default function ExamUpdatesBoard({
             {relatedPosts.length > 0 && (
               <div className="stack" style={{ gap: 10 }}>
                 <h4 style={{ fontSize: "0.92rem", fontWeight: 800, color: "#03252e" }}>
-                  इतर ताज्या महाराष्ट्र अपडेट्स (More Posts)
+                  इतर ताज्या भरती व परीक्षा अपडेट्स (More Posts)
                 </h4>
                 <div
                   style={{
@@ -1245,7 +1283,7 @@ export default function ExamUpdatesBoard({
                       style={{
                         textAlign: "left",
                         border: "1px solid #dbe6e4",
-                        borderLeft: "3px solid #0f766e",
+                        borderLeft: `3px solid ${getCategoryBadgeStyle(rel.category).accent}`,
                         borderRadius: 12,
                         padding: "11px 13px",
                         background: "#ffffff",
@@ -1256,7 +1294,7 @@ export default function ExamUpdatesBoard({
                       }}
                     >
                       <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#0f766e" }}>
-                        {rel.department || rel.category}
+                        {rel.department || getMarathiCategoryLabel(rel.category)}
                       </span>
                       <strong style={{ fontSize: "0.82rem", color: "#03252e", lineHeight: 1.35 }}>
                         {rel.title} →
@@ -1310,7 +1348,7 @@ export default function ExamUpdatesBoard({
           boxShadow: "0 12px 26px rgba(3, 37, 46, 0.16)",
         }}
       >
-        <div style={{ maxWidth: 540 }}>
+        <div style={{ maxWidth: 560 }}>
           <span
             style={{
               display: "inline-block",
@@ -1324,10 +1362,10 @@ export default function ExamUpdatesBoard({
               marginBottom: 6,
             }}
           >
-            महाराष्ट्र शासन अधिकृत पोर्टल फीड • दररोज ऑटो-अपडेट (Daily Auto-Sync)
+            महाराष्ट्र + केंद्र शासन • बँकिंग • आर्मी/अग्निवीर • रेल्वे • दररोज ऑटो-अपडेट (मराठी)
           </span>
           <h3 style={{ fontSize: "1.2rem", fontWeight: 800, lineHeight: 1.25, color: "#ffffff" }}>
-            महाराष्ट्र शासन भरती, प्रवेशपत्र व निकाल केंद्र
+            सरकारी भरती, परीक्षा फॉर्म, प्रवेशपत्र व निकाल केंद्र
           </h3>
           <p
             style={{
@@ -1336,8 +1374,9 @@ export default function ExamUpdatesBoard({
               marginTop: 4,
             }}
           >
-            MPSC, महावितरण, महानिर्मिती, MMRDA, NHM, पोलीस भरती आणि महाराष्ट्रातील
-            जिल्हाधिकारी / जिल्हा परिषद कार्यालयांच्या अधिकृत जाहिराती दररोज आपोआप अद्यतनित होतात.
+            महाराष्ट्र शासन (MPSC, जिल्हा भरती, महावितरण), केंद्र शासन (SSC, UPSC, ISRO, DRDO, India Post),
+            बँकिंग (IBPS, SBI, RBI, NABARD), आर्मी / अग्निवीर (Army, Air Force, Navy, BSF, CRPF, NDA/CDS)
+            व रेल्वे (RRB) च्या अधिकृत जाहिराती दररोज आपोआप मराठीत अद्यतनित होतात.
           </p>
         </div>
 
@@ -1396,7 +1435,7 @@ export default function ExamUpdatesBoard({
         </div>
       </div>
 
-      {/* Daily Maharashtra Auto-Sync Status Strip */}
+      {/* Daily Auto-Sync Status Strip */}
       <div
         style={{
           display: "flex",
@@ -1434,7 +1473,7 @@ export default function ExamUpdatesBoard({
             }}
           />
           <span>
-            दैनिक ऑटो-सिंक सक्रिय (Daily Auto-Update • महाराष्ट्र शासन)
+            दैनिक ऑटो-सिंक सक्रिय (महाराष्ट्र + केंद्र शासन • बँकिंग • आर्मी/अग्निवीर • रेल्वे)
           </span>
           {syncMeta.generatedAtIST && (
             <span style={{ color: "#334155", fontWeight: 600 }}>
@@ -1452,7 +1491,7 @@ export default function ExamUpdatesBoard({
                 color: "#03252e",
               }}
             >
-              🏛️ {syncMeta.sourcesSucceeded} अधिकृत पोर्टल्स
+              🏛️ {syncMeta.sourcesSucceeded} अधिकृत पोर्टल्स व फीड्स
             </span>
           )}
         </div>
@@ -1494,6 +1533,7 @@ export default function ExamUpdatesBoard({
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           {CATEGORY_CHIPS.map((chip) => {
             const active = selectedCat === chip.id;
+            const count = chipCounts[chip.id] || 0;
             return (
               <button
                 key={chip.id}
@@ -1506,13 +1546,30 @@ export default function ExamUpdatesBoard({
                   background: active ? "#0f766e" : "#ffffff",
                   color: active ? "#ffffff" : "#1e293b",
                   borderRadius: 999,
-                  padding: "6px 13px",
+                  padding: "6px 12px",
                   minHeight: 34,
                   fontSize: "0.75rem",
                   fontWeight: 700,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
                 }}
               >
-                {chip.label}
+                <span>{chip.label}</span>
+                <span
+                  style={{
+                    fontSize: "0.68rem",
+                    fontWeight: 800,
+                    padding: "1px 6px",
+                    borderRadius: 999,
+                    background: active
+                      ? "rgba(255,255,255,0.2)"
+                      : "#f1f5f9",
+                    color: active ? "#ffffff" : "#475569",
+                  }}
+                >
+                  {count}
+                </span>
               </button>
             );
           })}
@@ -1521,10 +1578,10 @@ export default function ExamUpdatesBoard({
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
           <input
             type="text"
-            placeholder="भरती किंवा परीक्षा शोधा..."
+            placeholder="महाराष्ट्र, केंद्र, बँक, आर्मी, अग्निवीर शोधा..."
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
-            style={{ width: 205, minHeight: 38 }}
+            style={{ width: 235, minHeight: 38 }}
           />
           {expiredCount > 0 && (
             <label
@@ -1626,15 +1683,25 @@ export default function ExamUpdatesBoard({
             Category
             <select
               value={form.category}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, category: e.target.value }))
-              }
+              onChange={(e) => {
+                const nextCat = e.target.value;
+                setForm((p) => ({
+                  ...p,
+                  category: nextCat,
+                  ageLimit: !p.id ? getDefaultAgeLimitForCategory(nextCat) : p.ageLimit,
+                  jobLocation: !p.id
+                    ? nextCat === "Maharashtra"
+                      ? "महाराष्ट्र"
+                      : "संपूर्ण भारत"
+                    : p.jobLocation,
+                }));
+              }}
             >
-              <option value="Maharashtra">Maharashtra</option>
-              <option value="Central">Central</option>
-              <option value="Railway">Railway</option>
-              <option value="Banking">Banking</option>
-              <option value="Defence">Defence</option>
+              <option value="Maharashtra">Maharashtra (महाराष्ट्र शासन)</option>
+              <option value="Central">Central (केंद्र शासन)</option>
+              <option value="Banking">Banking (बँकिंग)</option>
+              <option value="Defence">Defence (आर्मी / अग्निवीर / संरक्षण)</option>
+              <option value="Railway">Railway (रेल्वे)</option>
             </select>
           </label>
           <label style={{ gridColumn: "1 / -1" }}>
@@ -1866,13 +1933,14 @@ export default function ExamUpdatesBoard({
           ) : (
             bhartiRows.map((row) => {
               const badge = getTagStyle(row.tag);
+              const catBadge = getCategoryBadgeStyle(row.category);
               return (
                 <article
                   key={row.id}
                   onClick={() => openPostPage(row.id)}
                   style={{
                     border: "1px solid #dbe6e4",
-                    borderLeft: "4px solid #0f766e",
+                    borderLeft: `4px solid ${catBadge.accent}`,
                     borderRadius: 14,
                     padding: "13px 15px",
                     background: "#ffffff",
@@ -1897,15 +1965,30 @@ export default function ExamUpdatesBoard({
                         style={{
                           padding: "2px 9px",
                           borderRadius: 999,
-                          background: "#f0fdfa",
-                          border: "1px solid #99f6e4",
-                          color: "#0f766e",
+                          background: catBadge.bg,
+                          border: `1px solid ${catBadge.border}`,
+                          color: catBadge.color,
                           fontSize: "0.69rem",
                           fontWeight: 800,
                         }}
                       >
-                        {row.department || row.category}
+                        {getMarathiCategoryLabel(row.category)}
                       </span>
+                      {row.department && (
+                        <span
+                          style={{
+                            padding: "2px 9px",
+                            borderRadius: 999,
+                            background: "#f8fafc",
+                            border: "1px solid #e2e8f0",
+                            color: "#334155",
+                            fontSize: "0.68rem",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {row.department}
+                        </span>
+                      )}
                       {row.autoSynced && (
                         <span
                           style={{
@@ -1986,7 +2069,8 @@ export default function ExamUpdatesBoard({
                       fontWeight: 700,
                     }}
                   >
-                    🎂 वयाची अट: {row.ageLimit || DEFAULT_MH_AGE_LIMIT}
+                    🎂 वयाची अट:{" "}
+                    {row.ageLimit || getDefaultAgeLimitForCategory(row.category)}
                   </div>
 
                   <div

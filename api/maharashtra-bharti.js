@@ -37,12 +37,14 @@ export default async function handler(req, res) {
   try {
     // Bounded parallel fetch + Marathi translation tuned for Vercel serverless budget
     const payload = await fetchAllMaharashtraBharti({
-      timeoutMs: 5500,
+      timeoutMs: 5000,
       concurrency: 20,
       includeAllDistricts: true,
-      maxItems: 120,
+      includeNational: true,
+      serverlessFast: true,
+      maxItems: 150,
       translateToMarathi: true,
-      translateTimeoutMs: 2500,
+      translateTimeoutMs: 2200,
     });
 
     let firebaseSync = null;

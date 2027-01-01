@@ -4,6 +4,8 @@ import {
   computeTotalPosts,
   formatDateIN,
   formatSyncStampIN,
+  getDefaultAgeLimitForCategory,
+  getMarathiCategoryLabel,
   getMarathiSectionLabel,
   getMarathiTagLabel,
   isClosingSoonUpdate,
@@ -60,13 +62,19 @@ describe("examHelpers", () => {
     expect(msg).toContain("https://mpsc.gov.in");
   });
 
-  it("maps status tags and section keys to Marathi labels", () => {
+  it("maps status tags, section keys, categories, and default age limits to Marathi", () => {
     expect(getMarathiTagLabel("Active")).toBe("अर्ज सुरू");
     expect(getMarathiTagLabel("Closing Soon")).toBe("लवकरच बंद");
     expect(getMarathiTagLabel("Last Day")).toBe("आज शेवटची तारीख");
     expect(getMarathiSectionLabel("Bharti")).toBe("भरती जाहिरात");
     expect(getMarathiSectionLabel("HallTicket")).toBe("प्रवेशपत्र / वेळापत्रक");
     expect(getMarathiSectionLabel("Result")).toBe("निकाल / निवड यादी");
+    expect(getMarathiCategoryLabel("Central")).toBe("केंद्र शासन");
+    expect(getMarathiCategoryLabel("Banking")).toBe("बँकिंग");
+    expect(getMarathiCategoryLabel("Defence")).toBe("आर्मी / अग्निवीर");
+    expect(getMarathiCategoryLabel("Railway")).toBe("रेल्वे (RRB)");
+    expect(getDefaultAgeLimitForCategory("Defence")).toContain("17.5");
+    expect(getDefaultAgeLimitForCategory("Banking")).toContain("20 ते 28/30");
   });
 
   it("merges cloud, live, and daily snapshot feeds without duplicates and respects hidden IDs", () => {

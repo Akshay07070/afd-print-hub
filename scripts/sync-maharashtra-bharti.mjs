@@ -16,12 +16,15 @@ const SRC_SNAPSHOT_FILE = path.join(
 );
 
 async function main() {
-  console.log("🔄 Syncing official Maharashtra Government recruitment & exam data...");
+  console.log(
+    "🔄 Syncing daily Maharashtra, Central Govt, Banking, Army/Agniveer & Railway recruitment data..."
+  );
   const payload = await fetchAllMaharashtraBharti({
-    timeoutMs: 9000,
-    concurrency: 10,
+    timeoutMs: 12000,
+    concurrency: 12,
     includeAllDistricts: true,
-    maxItems: 120,
+    includeNational: true,
+    maxItems: 150,
   });
 
   if (payload.totalItems === 0) {
@@ -36,8 +39,12 @@ async function main() {
   await writeFile(PUBLIC_OUTPUT_FILE, serialized, "utf8");
   await writeFile(SRC_SNAPSHOT_FILE, serialized, "utf8");
 
+  const cc = payload.categoryCounts || {};
   console.log(
-    `✅ Saved ${payload.totalItems} Maharashtra govt updates (${payload.counts.bharti} Bharti, ${payload.counts.hallTicket} Hall Ticket, ${payload.counts.result} Results) from ${payload.sourcesSucceeded}/${payload.sourcesChecked} portals.`
+    `✅ Saved ${payload.totalItems} updates (${payload.counts.bharti} Bharti, ${payload.counts.hallTicket} Hall Ticket, ${payload.counts.result} Results) from ${payload.sourcesSucceeded}/${payload.sourcesChecked} portals.`
+  );
+  console.log(
+    `📊 Categories: Maharashtra=${cc.Maharashtra || 0}, Central=${cc.Central || 0}, Banking=${cc.Banking || 0}, Defence/Agniveer=${cc.Defence || 0}, Railway=${cc.Railway || 0}`
   );
   console.log(`🕒 Updated IST: ${payload.generatedAtIST}`);
   console.log(`📄 Snapshots: ${PUBLIC_OUTPUT_FILE} & ${SRC_SNAPSHOT_FILE}`);
