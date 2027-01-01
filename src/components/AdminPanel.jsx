@@ -8,6 +8,7 @@ const ADMIN_TABS = [
   { id: "rates", label: "💰 Service Rates" },
   { id: "queue", label: "🖨️ Print Queue" },
   { id: "users", label: "👥 Users & Shops" },
+  { id: "exam", label: "?? Exam & Bharti" },
   { id: "settings", label: "⚙️ Shop & License" },
 ];
 
@@ -1675,9 +1676,11 @@ export default function AdminPanel({
             </div>
           </form>
         )}
-              <div style={{ marginTop: 18 }}>
-          <ExamUpdatesBoard isEditor />
-        </div>
+              {adminPin === "exam" && (
+          <div style={{ marginTop: 18 }}>
+            <ExamUpdatesBoard isEditor />
+          </div>
+        )}
       </main>
     </div>
   );
