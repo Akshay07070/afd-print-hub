@@ -1,159 +1,32 @@
-import { useEffect, useState } from "react";
-
-const CASHFREE_API_URL = String(
-  import.meta.env.VITE_CASHFREE_API_URL || "/api/cashfree"
-).trim();
-const PENDING_CF_KEY = "afd_v5_pending_cf_plan";
-
-function loadCashfreeSdk() {
-  return new Promise((resolve, reject) => {
-    if (typeof window !== "undefined" && typeof window.Cashfree === "function") {
-      resolve(window.Cashfree);
-      return;
-    }
-    const existing = document.getElementById("cashfree-v3-sdk");
-    if (existing) {
-      existing.addEventListener("load", () => resolve(window.Cashfree));
-      existing.addEventListener("error", () =>
-        reject(new Error("Cashfree SDK load nahi hua."))
-      );
-      return;
-    }
-    const script = document.createElement("script");
-    script.id = "cashfree-v3-sdk";
-    script.src = "https://cashfree.com";
-    script.async = true;
-    script.onload = () => resolve(window.Cashfree);
-    script.onerror = () => reject(new Error("Cashfree SDK load nahi hua."));
-    document.head.appendChild(script);
-  });
-}
-
-async function readJsonSafe(res) {
-  const text = await res.text();
-  if (/^\s*<!doctype|^\s*<html/i.test(text)) {
-    throw new Error(
-      "Cashfree backend endpoint (/api/cashfree) static hosting par active nahi hai. Hostinger Environment Variables me VITE_CASHFREE_API_URL set karein."
-    );
-  }
-  try {
-    return JSON.parse(text || "{}");
-  } catch {
-    throw new Error("Server se valid JSON response nahi mila.");
-  }
-}
+import { useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 
 export default function PremiumSection({
   plans = [],
   activePlan,
+  activeUpiId,
+  buildUpiUrl,
+  onCopyUpi,
   onSubmitPlanRequest,
 }) {
   const [selectedPlan, setSelectedPlan] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [statusMsg, setStatusMsg] = useState("");
+  const [utr, setUtr] = useState("");
   const [err, setErr] = useState("");
 
-  useEffect(() => {
-    const savedRaw = sessionStorage.getItem(PENDING_CF_KEY);
-    if (!savedRaw) return;
-
-    let saved = null;
-    try {
-      saved = JSON.parse(savedRaw);
-    } catch {
-      sessionStorage.removeItem(PENDING_CF_KEY);
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!selectedPlan) return;
+    const cleanUtr = utr.replace(/\D/g, "");
+    if (cleanUtr.length !== 12) {
+      setErr("Kripya exact 12-digit numeric UTR / Ref number daalein.");
       return;
     }
-    if (!saved?.orderId || !saved?.plan) return;
-
-    let active = true;
-    const verifyOrder = async () => {
-      setStatusMsg("Cashfree payment verify ho raha hai...");
-      try {
-        const res = await fetch(
-          `${CASHFREE_API_URL}?orderId=${encodeURIComponent(saved.orderId)}`,
-          { cache: "no-store" }
-        );
-        const data = await readJsonSafe(res);
-        if (!active) return;
-
-        if (data?.orderStatus === "PAID") {
-          sessionStorage.removeItem(PENDING_CF_KEY);
-          if (typeof onSubmitPlanRequest === "function") {
-            onSubmitPlanRequest(saved.plan, saved.orderId);
-          }
-          setStatusMsg(
-            `Payment successful (${saved.orderId}) — ${saved.plan.name} activate request submit ho gayi.`
-          );
-        } else if (
-          data?.orderStatus === "EXPIRED" ||
-          data?.orderStatus === "TERMINATED"
-        ) {
-          sessionStorage.removeItem(PENDING_CF_KEY);
-          setErr("Payment cancel ya expire ho gaya. Dobara try karein.");
-          setStatusMsg("");
-        } else {
-          setStatusMsg(
-            `Order status abhi ${data?.orderStatus || "ACTIVE"} hai. Thodi der baad refresh karein.`
-          );
-        }
-      } catch (e) {
-        if (active) {
-          setErr(e?.message || "Cashfree status verify nahi ho paya.");
-          setStatusMsg("");
-        }
-      }
-    };
-
-    verifyOrder();
-    return () => {
-      active = false;
-    };
-  }, [onSubmitPlanRequest]);
-
-  const handlePayWithCashfree = async (plan) => {
-    if (!plan || busy) return;
     setErr("");
-    setStatusMsg("");
-    setSelectedPlan(plan);
-    setBusy(true);
-
-    try {
-      const orderId = `AFDCF${Date.now()}`;
-      sessionStorage.setItem(
-        PENDING_CF_KEY,
-        JSON.stringify({ orderId, plan })
-      );
-
-      const res = await fetch(CASHFREE_API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderId,
-          amount: plan.price,
-          note: `${plan.name} Plan`,
-          returnUrl: `${window.location.origin}/`,
-        }),
-      });
-      const data = await readJsonSafe(res);
-      if (!res.ok || !data?.paymentSessionId) {
-        sessionStorage.removeItem(PENDING_CF_KEY);
-        throw new Error(data?.error || "Cashfree session create nahi hua.");
-      }
-
-      const CashfreeFn = await loadCashfreeSdk();
-      const cf = CashfreeFn({
-        mode: data.mode === "production" ? "production" : "sandbox",
-      });
-      await cf.checkout({
-        paymentSessionId: data.paymentSessionId,
-        redirectTarget: "_self",
-      });
-    } catch (e) {
-      sessionStorage.removeItem(PENDING_CF_KEY);
-      setErr(e?.message || "Cashfree checkout start nahi ho paya.");
-      setBusy(false);
+    if (typeof onSubmitPlanRequest === "function") {
+      onSubmitPlanRequest(selectedPlan, cleanUtr);
     }
+    setUtr("");
+    setSelectedPlan(null);
   };
 
   return (
@@ -163,16 +36,9 @@ export default function PremiumSection({
         <p className="muted">
           {activePlan
             ? `Active Plan: ${activePlan.name} (${activePlan.discountPercent}% off)`
-            : "Cashfree Checkout se UPI (GPay, PhonePe, Paytm), Cards aur Wallets dwara payment karein."}
+            : "Plan chunein, UPI QR se payment karein aur 12-digit UTR number submit karein."}
         </p>
       </div>
-
-      {statusMsg && (
-        <div className="toast-bar">
-          <span>{statusMsg}</span>
-        </div>
-      )}
-      {err && <p className="error-text">{err}</p>}
 
       <div
         style={{
@@ -188,7 +54,7 @@ export default function PremiumSection({
             style={{
               border:
                 selectedPlan?.id === plan.id
-                  ? "2px solid #6d28d9"
+                  ? "2px solid #0f766e"
                   : "1px solid #e2e8f0",
             }}
           >
@@ -202,17 +68,95 @@ export default function PremiumSection({
             <button
               type="button"
               className="auth-submit-btn"
-              disabled={busy}
-              style={{ background: "#6d28d9" }}
-              onClick={() => handlePayWithCashfree(plan)}
+              onClick={() => {
+                setErr("");
+                setUtr("");
+                setSelectedPlan(plan);
+              }}
             >
-              {busy && selectedPlan?.id === plan.id
-                ? "Checkout khul raha hai..."
-                : `Pay ₹${plan.price} Now`}
+              {selectedPlan?.id === plan.id ? "Selected" : `Choose ₹${plan.price}`}
             </button>
           </div>
         ))}
       </div>
+
+      {selectedPlan && (
+        <form className="pay-upi-box" onSubmit={handleSubmit}>
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+            }}
+          >
+            <div>
+              <strong>
+                Pay ₹{selectedPlan.price} for {selectedPlan.name}
+              </strong>
+              <div className="muted">UPI ID: {activeUpiId}</div>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button
+                type="button"
+                className="pay-copy-btn"
+                onClick={onCopyUpi}
+              >
+                Copy UPI ID
+              </button>
+              <button
+                type="button"
+                className="adm-act-red"
+                onClick={() => {
+                  setErr("");
+                  setUtr("");
+                  setSelectedPlan(null);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+
+          <div className="pay-qr-frame">
+            <QRCodeSVG
+              value={buildUpiUrl(
+                selectedPlan.price,
+                `${selectedPlan.name} Plan`
+              )}
+              size={156}
+              includeMargin
+            />
+          </div>
+
+          <a
+            href={buildUpiUrl(selectedPlan.price, `${selectedPlan.name} Plan`)}
+            className="upi-link"
+          >
+            UPI App se Pay Karein (₹{selectedPlan.price})
+          </a>
+
+          <label style={{ width: "100%" }}>
+            12-Digit UTR / Ref Number
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={12}
+              placeholder="12 digit UTR daalein"
+              value={utr}
+              onChange={(e) => setUtr(e.target.value.replace(/\D/g, ""))}
+            />
+          </label>
+
+          {err && <p className="error-text">{err}</p>}
+
+          <button type="submit" className="auth-submit-btn">
+            Submit UTR for Admin Approval
+          </button>
+        </form>
+      )}
     </section>
   );
 }
