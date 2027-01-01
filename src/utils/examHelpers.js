@@ -93,3 +93,83 @@ export function buildWhatsAppText(targetList, activeDetail) {
   }
   return lines.join("\n");
 }
+
+function normalizeTitleKey(title) {
+  return String(title || "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
+    .trim()
+    .slice(0, 75);
+}
+
+export function mergeExamUpdateFeeds({
+  cloudItems = [],
+  liveItems = [],
+  snapshotItems = [],
+  fallbackItems = [],
+  hiddenIds = new Set(),
+  nowMs = Date.now(),
+} = {}) {
+  const hidden =
+    hiddenIds instanceof Set ? hiddenIds : new Set(Array.isArray(hiddenIds) ? hiddenIds : []);
+  const byId = new Map();
+  const seenTitles = new Set();
+
+  // Priority: cloud/admin items first, then live API, then daily static snapshot
+  const orderedSources = [cloudItems, liveItems, snapshotItems];
+  for (const list of orderedSources) {
+    for (const item of list || []) {
+      if (!item || !item.id || !item.title) continue;
+      if (hidden.has(item.id)) continue;
+      if (byId.has(item.id)) continue;
+      const tKey = normalizeTitleKey(item.title);
+      if (tKey && seenTitles.has(tKey)) continue;
+      byId.set(item.id, item);
+      if (tKey) seenTitles.add(tKey);
+    }
+  }
+
+  // Only fall back to built-in defaults if no real feed items loaded
+  if (byId.size === 0) {
+    for (const item of fallbackItems || []) {
+      if (!item || !item.id || !item.title || hidden.has(item.id)) continue;
+      byId.set(item.id, item);
+    }
+  }
+
+  const merged = Array.from(byId.values());
+  const score = (row) => {
+    let s = 0;
+    const expired = isExpiredUpdate(row, nowMs);
+    if (!expired) s += 1000;
+    if (!row.autoSynced) s += 300; // Manual admin posts stay prominent
+    if (isClosingSoonUpdate(row, 7, nowMs)) s += 180;
+    if (row.category === "Maharashtra") s += 120;
+    if (row.subCategory === "StatePSU") s += 60;
+    return s;
+  };
+
+  merged.sort((a, b) => {
+    const diff = score(b) - score(a);
+    if (diff !== 0) return diff;
+    return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+  });
+
+  return merged;
+}
+
+export function formatSyncStampIN(isoOrMs) {
+  if (!isoOrMs) return "";
+  const dt = new Date(isoOrMs);
+  if (Number.isNaN(dt.getTime())) return String(isoOrMs);
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(dt);
+}
+

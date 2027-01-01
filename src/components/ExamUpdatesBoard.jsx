@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import bundledSnapshot from "../data/maharashtraBhartiSnapshot.json";
 import {
   buildWhatsAppText,
   computeTotalPosts,
   formatDateIN,
+  formatSyncStampIN,
   isClosingSoonUpdate,
   isExpiredUpdate,
   isSafeHttps,
+  mergeExamUpdateFeeds,
   parsePostRows,
   rowsToTextarea,
 } from "../utils/examHelpers";
@@ -15,9 +18,16 @@ const DB_URL =
   "afdprinthub-default-rtdb.asia-southeast1." +
   "firebasedatabase.app";
 
+const AUTO_FEED_CACHE_KEY = "afd_v5_mh_auto_bharti_v1";
+const HIDDEN_AUTO_IDS_KEY = "afd_v5_hidden_auto_exam_ids";
+const DAILY_SNAPSHOT_URL = "/data/maharashtra-bharti.json";
+const LIVE_API_URL = "/api/maharashtra-bharti";
+
 const CATEGORY_CHIPS = [
-  { id: "All", label: "सर्व (All)" },
+  { id: "All", label: "सर्व महाराष्ट्र (All)" },
   { id: "ClosingSoon", label: "⏰ लवकरच बंद" },
+  { id: "StatePSU", label: "🏛️ राज्य व महामंडळे" },
+  { id: "District", label: "📍 जिल्हा भरती" },
   { id: "Maharashtra", label: "महाराष्ट्र" },
   { id: "Central", label: "केंद्र शासन" },
   { id: "Railway", label: "रेल्वे" },
@@ -203,8 +213,99 @@ function buildWhatsAppUrl(targetList, activeDetail, targetPhone = "") {
   return `${base}?${qs}`;
 }
 
+function readCachedAutoFeed() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(AUTO_FEED_CACHE_KEY) || "null");
+    if (raw && Array.isArray(raw.items) && raw.items.length > 0) return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function saveCachedAutoFeed(payload) {
+  try {
+    if (!payload || !Array.isArray(payload.items) || payload.items.length === 0) return;
+    localStorage.setItem(
+      AUTO_FEED_CACHE_KEY,
+      JSON.stringify({
+        generatedAt: payload.generatedAt || new Date().toISOString(),
+        generatedAtIST: payload.generatedAtIST || formatSyncStampIN(payload.generatedAt || Date.now()),
+        sourcesSucceeded: Number(payload.sourcesSucceeded) || 0,
+        sourcesChecked: Number(payload.sourcesChecked) || 0,
+        items: payload.items.slice(0, 120),
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function readHiddenAutoIds() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HIDDEN_AUTO_IDS_KEY) || "[]");
+    return new Set(Array.isArray(raw) ? raw.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function markHiddenAutoId(id) {
+  if (!id) return;
+  try {
+    const next = readHiddenAutoIds();
+    next.add(String(id));
+    localStorage.setItem(
+      HIDDEN_AUTO_IDS_KEY,
+      JSON.stringify(Array.from(next).slice(-400))
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function isValidFeedPayload(data) {
+  return Boolean(data && typeof data === "object" && Array.isArray(data.items) && data.items.length > 0);
+}
+
+function pickNewerSnapshot(a, b) {
+  const validA = isValidFeedPayload(a);
+  const validB = isValidFeedPayload(b);
+  if (validA && !validB) return a;
+  if (!validA && validB) return b;
+  if (!validA && !validB) return null;
+  const tsA = Date.parse(a.generatedAt || "") || Number(a.generatedAtMs) || 0;
+  const tsB = Date.parse(b.generatedAt || "") || Number(b.generatedAtMs) || 0;
+  return tsA >= tsB ? a : b;
+}
+
 export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
-  const [items, setItems] = useState(DEFAULT_UPDATES);
+  const initialSnapshot = pickNewerSnapshot(readCachedAutoFeed(), bundledSnapshot);
+  const [items, setItems] = useState(() =>
+    mergeExamUpdateFeeds({
+      snapshotItems: initialSnapshot?.items || [],
+      fallbackItems: DEFAULT_UPDATES,
+      hiddenIds: readHiddenAutoIds(),
+    })
+  );
+  const [syncMeta, setSyncMeta] = useState(() =>
+    initialSnapshot
+      ? {
+          generatedAtIST:
+            initialSnapshot.generatedAtIST ||
+            formatSyncStampIN(initialSnapshot.generatedAt),
+          sourcesSucceeded: Number(initialSnapshot.sourcesSucceeded) || 0,
+          sourcesChecked: Number(initialSnapshot.sourcesChecked) || 0,
+          mode: "daily",
+        }
+      : {
+          generatedAtIST: "",
+          sourcesSucceeded: 0,
+          sourcesChecked: 0,
+          mode: "loading",
+        }
+  );
+  const [syncing, setSyncing] = useState(false);
   const [selectedCat, setSelectedCat] = useState("All");
   const [searchText, setSearchText] = useState("");
   const [activeId, setActiveId] = useState("");
@@ -216,31 +317,141 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
   const [note, setNote] = useState("");
   const [showExpired, setShowExpired] = useState(false);
   const [copiedWa, setCopiedWa] = useState(false);
+  const mountedRef = useRef(true);
 
   const hasPremium =
     Boolean(isEditor) || Boolean(user?.activePlan) || checkStoredPremium();
 
-  useEffect(() => {
-    let alive = true;
-    fetch(`${DB_URL}/exam_updates.json`, { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!alive || !data || typeof data !== "object") return;
-        const rows = Object.values(data).filter((x) => x && x.id && x.title);
-        if (rows.length > 0) {
-          rows.sort(
-            (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)
+  const loadAllFeeds = useCallback(
+    async ({ forceLive = false, pushCloud = false } = {}) => {
+      const hiddenIds = readHiddenAutoIds();
+      let snapshotPayload = pickNewerSnapshot(readCachedAutoFeed(), bundledSnapshot);
+      let livePayload = null;
+      let cloudItems = [];
+
+      const applyMerged = (mode) => {
+        if (!mountedRef.current) return;
+        const merged = mergeExamUpdateFeeds({
+          cloudItems,
+          liveItems: livePayload?.items || [],
+          snapshotItems: snapshotPayload?.items || [],
+          fallbackItems: DEFAULT_UPDATES,
+          hiddenIds,
+        });
+        const primaryAuto = livePayload || snapshotPayload;
+        if (primaryAuto && isValidFeedPayload(primaryAuto)) {
+          const bestSourcesSucceeded = Math.max(
+            Number(livePayload?.sourcesSucceeded) || 0,
+            Number(snapshotPayload?.sourcesSucceeded) || 0
           );
-          setItems(rows);
+          const bestSourcesChecked = Math.max(
+            Number(livePayload?.sourcesChecked) || 0,
+            Number(snapshotPayload?.sourcesChecked) || 0
+          );
+          const generatedAtIST =
+            primaryAuto.generatedAtIST || formatSyncStampIN(primaryAuto.generatedAt);
+          const mergedAutoItems = merged.filter((x) => x.autoSynced);
+          saveCachedAutoFeed({
+            generatedAt: primaryAuto.generatedAt,
+            generatedAtIST,
+            sourcesSucceeded: bestSourcesSucceeded,
+            sourcesChecked: bestSourcesChecked,
+            items: mergedAutoItems.length > 0 ? mergedAutoItems : primaryAuto.items,
+          });
+          setSyncMeta({
+            generatedAtIST,
+            sourcesSucceeded: bestSourcesSucceeded,
+            sourcesChecked: bestSourcesChecked,
+            mode,
+          });
         }
-      })
-      .catch(() => {
-        // Offline hone par default items dikhenge
-      });
+        if (merged.length > 0) {
+          setItems(merged);
+        }
+      };
+
+      const fetchSnapshot = fetch(DAILY_SNAPSHOT_URL, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (isValidFeedPayload(data)) {
+            snapshotPayload = pickNewerSnapshot(data, snapshotPayload);
+            applyMerged(livePayload ? "live" : "daily");
+          }
+        })
+        .catch(() => null);
+
+      const fetchCloud = fetch(`${DB_URL}/exam_updates.json`, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && typeof data === "object") {
+            cloudItems = Object.values(data).filter((x) => x && x.id && x.title);
+            applyMerged(livePayload ? "live" : snapshotPayload ? "daily" : "cloud");
+          }
+        })
+        .catch(() => null);
+
+      const liveQuery = new URLSearchParams();
+      if (forceLive) liveQuery.set("refresh", "1");
+      if (pushCloud) liveQuery.set("sync", "1");
+      const liveUrl = liveQuery.toString()
+        ? `${LIVE_API_URL}?${liveQuery.toString()}`
+        : LIVE_API_URL;
+
+      const fetchLive = fetch(liveUrl, { cache: "no-store" })
+        .then((res) => {
+          const ct = res.headers.get("content-type") || "";
+          if (!res.ok || !ct.includes("application/json")) return null;
+          return res.json();
+        })
+        .then((data) => {
+          if (isValidFeedPayload(data)) {
+            livePayload = data;
+            applyMerged("live");
+          }
+        })
+        .catch(() => null);
+
+      await Promise.allSettled([fetchSnapshot, fetchCloud, fetchLive]);
+      return {
+        liveCount: livePayload?.items?.length || 0,
+        snapshotCount: snapshotPayload?.items?.length || 0,
+        cloudCount: cloudItems.length,
+        syncedFirebase: Boolean(livePayload?.firebaseSync?.synced),
+      };
+    },
+    []
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    loadAllFeeds({ forceLive: false, pushCloud: false });
     return () => {
-      alive = false;
+      mountedRef.current = false;
     };
-  }, []);
+  }, [loadAllFeeds]);
+
+  const handleRefreshLive = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const result = await loadAllFeeds({ forceLive: true, pushCloud: isEditor });
+      if (result.liveCount > 0) {
+        setNote(
+          `✅ महाराष्ट्र शासनाचे ${result.liveCount} ताजे अपडेट्स लाइव्ह सिंक झाले!${
+            result.syncedFirebase ? " (Cloud DB अपडेट झाले)" : ""
+          }`
+        );
+      } else if (result.snapshotCount > 0) {
+        setNote(
+          `✅ दैनिक महाराष्ट्र शासन फीडमधील ${result.snapshotCount} अपडेट्स अद्यतनित आहेत.`
+        );
+      } else {
+        setNote("इंटरनेट तपासा — जतन केलेली यादी दाखवली आहे.");
+      }
+    } finally {
+      if (mountedRef.current) setSyncing(false);
+    }
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -266,6 +477,8 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
       id: recordId,
       section: form.section,
       category: form.category,
+      subCategory: existing?.subCategory || (form.category === "Maharashtra" ? "StatePSU" : ""),
+      department: existing?.department || "",
       title: cleanTitle,
       advtNo: form.advtNo.trim(),
       summary: form.summary.trim(),
@@ -288,6 +501,8 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
       pdfUrl: isSafeHttps(form.pdfUrl) ? form.pdfUrl.trim() : "",
       applyUrl: isSafeHttps(form.applyUrl) ? form.applyUrl.trim() : "",
       officialUrl: cleanOfficial,
+      autoSynced: false,
+      manualOverride: Boolean(existing?.autoSynced),
       createdAt: Date.now(),
     };
 
@@ -349,10 +564,14 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
 
   const handleDelete = async (id) => {
     if (!isEditor || !id) return;
+    const target = items.find((item) => item.id === id);
+    if (target?.autoSynced || String(id).startsWith("auto-mh-")) {
+      markHiddenAutoId(id);
+    }
     setItems((prev) => prev.filter((item) => item.id !== id));
     if (activeId === id) setActiveId("");
     if (form.id === id) setForm(EMPTY_FORM);
-    setNote("Update permanently delete ho gaya.");
+    setNote("Update list se remove ho gaya.");
     try {
       await fetch(`${DB_URL}/exam_updates/${encodeURIComponent(id)}.json`, {
         method: "DELETE",
@@ -371,11 +590,19 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
         ? true
         : selectedCat === "ClosingSoon"
         ? isClosingSoonUpdate(row, 7)
+        : selectedCat === "StatePSU"
+        ? row.category === "Maharashtra" && row.subCategory === "StatePSU"
+        : selectedCat === "District"
+        ? row.category === "Maharashtra" && row.subCategory === "District"
         : row.category === selectedCat;
     const textOk =
       !q ||
       row.title.toLowerCase().includes(q) ||
       String(row.category || "").toLowerCase().includes(q) ||
+      String(row.department || "").toLowerCase().includes(q) ||
+      String(row.sourceName || "").toLowerCase().includes(q) ||
+      String(row.jobLocation || "").toLowerCase().includes(q) ||
+      String(row.advtNo || "").toLowerCase().includes(q) ||
       String(row.qualification || "").toLowerCase().includes(q);
     return catOk && textOk;
   };
@@ -456,10 +683,10 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
               marginBottom: 6,
             }}
           >
-            अधिकृत पोर्टल निर्देशिका • महाराष्ट्र व भारत
+            महाराष्ट्र शासन अधिकृत पोर्टल फीड • दररोज ऑटो-अपडेट (Daily Auto-Sync)
           </span>
-          <h3 style={{ fontSize: "1.2rem", fontWeight: 800, lineHeight: 1.25 }}>
-            भरती, प्रवेशपत्र व निकाल माहिती केंद्र
+          <h3 style={{ fontSize: "1.2rem", fontWeight: 800, lineHeight: 1.25, color: "#ffffff" }}>
+            महाराष्ट्र शासन भरती, प्रवेशपत्र व निकाल केंद्र
           </h3>
           <p
             style={{
@@ -468,8 +695,8 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
               marginTop: 4,
             }}
           >
-            कोणत्याही कार्डवर क्लिक करा — पदसंख्या तक्ता, पात्रता, फी, तारखा व
-            अधिकृत लिंक्स एकाच स्वच्छ पानावर उघडतील.
+            MPSC, महावितरण, महानिर्मिती, MMRDA, NHM, पोलीस भरती आणि महाराष्ट्रातील
+            जिल्हाधिकारी / जिल्हा परिषद कार्यालयांच्या अधिकृत जाहिराती दररोज आपोआप अद्यतनित होतात.
           </p>
         </div>
 
@@ -526,6 +753,91 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
             <div style={{ fontSize: "0.66rem", color: "#ccfbf1" }}>निकाल</div>
           </div>
         </div>
+      </div>
+
+      {/* Daily Maharashtra Auto-Sync Status Strip */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          padding: "10px 14px",
+          borderRadius: 12,
+          background: "#f0fdfa",
+          border: "1px solid #99f6e4",
+          fontSize: "0.76rem",
+          color: "#0f766e",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 8,
+            fontWeight: 700,
+          }}
+        >
+          <span
+            style={{
+              width: 9,
+              height: 9,
+              borderRadius: "50%",
+              background: syncing ? "#f59e0b" : "#10b981",
+              display: "inline-block",
+              boxShadow: syncing
+                ? "0 0 0 3px rgba(245, 158, 11, 0.25)"
+                : "0 0 0 3px rgba(16, 185, 129, 0.22)",
+            }}
+          />
+          <span>
+            दैनिक ऑटो-सिंक सक्रिय (Daily Auto-Update • महाराष्ट्र शासन)
+          </span>
+          {syncMeta.generatedAtIST && (
+            <span style={{ color: "#334155", fontWeight: 600 }}>
+              • शेवटचे अद्यतन: <strong>{syncMeta.generatedAtIST} IST</strong>
+            </span>
+          )}
+          {syncMeta.sourcesSucceeded > 0 && (
+            <span
+              style={{
+                padding: "2px 8px",
+                borderRadius: 999,
+                background: "#ffffff",
+                border: "1px solid #99f6e4",
+                fontSize: "0.69rem",
+                color: "#03252e",
+              }}
+            >
+              🏛️ {syncMeta.sourcesSucceeded} अधिकृत पोर्टल्स
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleRefreshLive}
+          disabled={syncing}
+          style={{
+            border: "1px solid #0f766e",
+            borderRadius: 9,
+            padding: "6px 12px",
+            minHeight: 34,
+            background: syncing ? "#ccfbf1" : "#ffffff",
+            color: "#0f766e",
+            fontSize: "0.75rem",
+            fontWeight: 800,
+            cursor: syncing ? "wait" : "pointer",
+          }}
+        >
+          {syncing
+            ? "⏳ ताजे अपडेट्स आणत आहे..."
+            : isEditor
+            ? "🔄 Live Sync Now"
+            : "🔄 आत्ता रिफ्रेश करा"}
+        </button>
       </div>
 
       {/* Filter Pills + Search + Single Premium WhatsApp Action */}
@@ -922,20 +1234,37 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
             }}
           >
             <div>
-              <span
-                style={{
-                  display: "inline-block",
-                  background: "rgba(255,255,255,0.18)",
-                  borderRadius: 999,
-                  padding: "3px 10px",
-                  fontSize: "0.7rem",
-                  fontWeight: 700,
-                  marginBottom: 6,
-                }}
-              >
-                {activeItem.category} • {activeItem.section}
-              </span>
-              <h2 style={{ fontSize: "1.16rem", fontWeight: 800 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
+                <span
+                  style={{
+                    display: "inline-block",
+                    background: "rgba(255,255,255,0.18)",
+                    borderRadius: 999,
+                    padding: "3px 10px",
+                    fontSize: "0.7rem",
+                    fontWeight: 700,
+                  }}
+                >
+                  {activeItem.department || activeItem.category} • {activeItem.section}
+                </span>
+                {activeItem.autoSynced && (
+                  <span
+                    style={{
+                      display: "inline-block",
+                      background: "rgba(94, 234, 212, 0.22)",
+                      border: "1px solid rgba(94, 234, 212, 0.45)",
+                      color: "#ccfbf1",
+                      borderRadius: 999,
+                      padding: "3px 9px",
+                      fontSize: "0.68rem",
+                      fontWeight: 800,
+                    }}
+                  >
+                    🤖 Auto-Synced Daily
+                  </span>
+                )}
+              </div>
+              <h2 style={{ fontSize: "1.16rem", fontWeight: 800, color: "#ffffff" }}>
                 {activeItem.title}
               </h2>
             </div>
@@ -1310,19 +1639,51 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                       gap: 6,
                     }}
                   >
-                    <span
-                      style={{
-                        padding: "2px 9px",
-                        borderRadius: 999,
-                        background: "#f0fdfa",
-                        border: "1px solid #99f6e4",
-                        color: "#0f766e",
-                        fontSize: "0.69rem",
-                        fontWeight: 800,
-                      }}
-                    >
-                      {row.category}
-                    </span>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center" }}>
+                      <span
+                        style={{
+                          padding: "2px 9px",
+                          borderRadius: 999,
+                          background: "#f0fdfa",
+                          border: "1px solid #99f6e4",
+                          color: "#0f766e",
+                          fontSize: "0.69rem",
+                          fontWeight: 800,
+                        }}
+                      >
+                        {row.department || row.category}
+                      </span>
+                      {row.autoSynced && (
+                        <span
+                          style={{
+                            padding: "2px 7px",
+                            borderRadius: 999,
+                            background: "#eff6ff",
+                            border: "1px solid #bfdbfe",
+                            color: "#1d4ed8",
+                            fontSize: "0.64rem",
+                            fontWeight: 800,
+                          }}
+                        >
+                          Auto Daily
+                        </span>
+                      )}
+                      {row.pdfUrl && (
+                        <span
+                          style={{
+                            padding: "2px 7px",
+                            borderRadius: 999,
+                            background: "#fef2f2",
+                            border: "1px solid #fecaca",
+                            color: "#b91c1c",
+                            fontSize: "0.64rem",
+                            fontWeight: 800,
+                          }}
+                        >
+                          PDF
+                        </span>
+                      )}
+                    </div>
                     {row.tag && (
                       <span
                         style={{
@@ -1372,7 +1733,9 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                       {row.posts ? `जागा: ${row.posts}` : "अधिकृत माहिती पहा"}
                     </span>
                     <strong style={{ color: "#0f766e" }}>
-                      अंतिम दिनांक: {formatDateIN(row.lastDate)}
+                      {row.lastDate
+                        ? `अंतिम दिनांक: ${formatDateIN(row.lastDate)}`
+                        : `प्रकाशित: ${formatDateIN(row.postDate)}`}
                     </strong>
                   </div>
 
@@ -1422,64 +1785,84 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                 marginBottom: 10,
               }}
             >
-              प्रवेशपत्र (Hall Ticket)
+              प्रवेशपत्र व परीक्षा वेळापत्रक (Hall Ticket / Exam)
             </div>
-            <ul
-              style={{
-                listStyle: "none",
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
-              }}
-            >
-              {hallTickets.map((ht) => (
-                <li
-                  key={ht.id}
-                  style={{
-                    borderBottom: "1px solid #f1f5f9",
-                    paddingBottom: 7,
-                    fontSize: "0.8rem",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 8,
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActiveId(ht.id)}
+            {hallTickets.length === 0 ? (
+              <div className="muted" style={{ fontSize: "0.78rem" }}>
+                या फिल्टरमध्ये सध्या प्रवेशपत्र / वेळापत्रक सूचना नाही.
+              </div>
+            ) : (
+              <ul
+                style={{
+                  listStyle: "none",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                {hallTickets.map((ht) => (
+                  <li
+                    key={ht.id}
                     style={{
-                      border: "none",
-                      background: "transparent",
-                      padding: 0,
-                      textAlign: "left",
-                      color: "#0f172a",
-                      fontWeight: 700,
+                      borderBottom: "1px solid #f1f5f9",
+                      paddingBottom: 7,
+                      fontSize: "0.8rem",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
                     }}
                   >
-                    » {ht.title}
-                  </button>
-                  {isEditor && (
-                    <div style={{ display: "flex", gap: 4 }}>
-                      <button
-                        type="button"
-                        className="adm-act-amber"
-                        onClick={() => handleEdit(ht)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="adm-act-red"
-                        onClick={() => handleDelete(ht.id)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
+                    <button
+                      type="button"
+                      onClick={() => setActiveId(ht.id)}
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        padding: 0,
+                        textAlign: "left",
+                        color: "#0f172a",
+                        fontWeight: 700,
+                      }}
+                    >
+                      » {ht.title}
+                      {ht.department && (
+                        <span
+                          style={{
+                            display: "block",
+                            fontSize: "0.69rem",
+                            color: "#0f766e",
+                            fontWeight: 600,
+                            marginTop: 2,
+                          }}
+                        >
+                          {ht.department}
+                          {ht.postDate ? ` • ${formatDateIN(ht.postDate)}` : ""}
+                        </span>
+                      )}
+                    </button>
+                    {isEditor && (
+                      <div style={{ display: "flex", gap: 4 }}>
+                        <button
+                          type="button"
+                          className="adm-act-amber"
+                          onClick={() => handleEdit(ht)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="adm-act-red"
+                          onClick={() => handleDelete(ht.id)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div
@@ -1503,64 +1886,84 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                 marginBottom: 10,
               }}
             >
-              निकाल (Results)
+              निकाल व निवड यादी (Results / Merit List)
             </div>
-            <ul
-              style={{
-                listStyle: "none",
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
-              }}
-            >
-              {results.map((resItem) => (
-                <li
-                  key={resItem.id}
-                  style={{
-                    borderBottom: "1px solid #f1f5f9",
-                    paddingBottom: 7,
-                    fontSize: "0.8rem",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 8,
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActiveId(resItem.id)}
+            {results.length === 0 ? (
+              <div className="muted" style={{ fontSize: "0.78rem" }}>
+                या फिल्टरमध्ये सध्या निकाल / निवड यादी सूचना नाही.
+              </div>
+            ) : (
+              <ul
+                style={{
+                  listStyle: "none",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                {results.map((resItem) => (
+                  <li
+                    key={resItem.id}
                     style={{
-                      border: "none",
-                      background: "transparent",
-                      padding: 0,
-                      textAlign: "left",
-                      color: "#0f172a",
-                      fontWeight: 700,
+                      borderBottom: "1px solid #f1f5f9",
+                      paddingBottom: 7,
+                      fontSize: "0.8rem",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
                     }}
                   >
-                    » {resItem.title}
-                  </button>
-                  {isEditor && (
-                    <div style={{ display: "flex", gap: 4 }}>
-                      <button
-                        type="button"
-                        className="adm-act-amber"
-                        onClick={() => handleEdit(resItem)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="adm-act-red"
-                        onClick={() => handleDelete(resItem.id)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
+                    <button
+                      type="button"
+                      onClick={() => setActiveId(resItem.id)}
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        padding: 0,
+                        textAlign: "left",
+                        color: "#0f172a",
+                        fontWeight: 700,
+                      }}
+                    >
+                      » {resItem.title}
+                      {resItem.department && (
+                        <span
+                          style={{
+                            display: "block",
+                            fontSize: "0.69rem",
+                            color: "#475569",
+                            fontWeight: 600,
+                            marginTop: 2,
+                          }}
+                        >
+                          {resItem.department}
+                          {resItem.postDate ? ` • ${formatDateIN(resItem.postDate)}` : ""}
+                        </span>
+                      )}
+                    </button>
+                    {isEditor && (
+                      <div style={{ display: "flex", gap: 4 }}>
+                        <button
+                          type="button"
+                          className="adm-act-amber"
+                          onClick={() => handleEdit(resItem)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="adm-act-red"
+                          onClick={() => handleDelete(resItem.id)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       </div>

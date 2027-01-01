@@ -1,4 +1,10 @@
 {
+  "crons": [
+    {
+      "path": "/api/maharashtra-bharti?sync=1",
+      "schedule": "0 1 * * *"
+    }
+  ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }

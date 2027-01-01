@@ -12,6 +12,7 @@ const ALLOWED_ROOTS = new Set([
   "print_files",
   "plan_requests",
   "exam_updates",
+  "exam_sync_meta",
   "users",
 ]);
 

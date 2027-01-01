@@ -3,9 +3,11 @@ import {
   buildWhatsAppText,
   computeTotalPosts,
   formatDateIN,
+  formatSyncStampIN,
   isClosingSoonUpdate,
   isExpiredUpdate,
   isSafeHttps,
+  mergeExamUpdateFeeds,
   parsePostRows,
   rowsToTextarea,
 } from "../src/utils/examHelpers";
@@ -51,5 +53,57 @@ describe("examHelpers", () => {
     expect(msg).toContain("MPSC Test");
     expect(msg).toContain("10/02/2027");
     expect(msg).toContain("https://mpsc.gov.in");
+  });
+
+  it("merges cloud, live, and daily snapshot feeds without duplicates and respects hidden IDs", () => {
+    const now = new Date("2027-01-01T12:00:00+05:30").getTime();
+    const merged = mergeExamUpdateFeeds({
+      cloudItems: [
+        {
+          id: "upd-manual-1",
+          title: "Manual MPSC Special Notice",
+          category: "Maharashtra",
+          autoSynced: false,
+          lastDate: "2027-01-20",
+          createdAt: 100,
+        },
+      ],
+      liveItems: [
+        {
+          id: "auto-mh-1",
+          title: "Nagpur Lab Tech Bharti",
+          category: "Maharashtra",
+          subCategory: "District",
+          autoSynced: true,
+          lastDate: "2027-01-08",
+          createdAt: 200,
+        },
+      ],
+      snapshotItems: [
+        {
+          id: "auto-mh-1",
+          title: "Nagpur Lab Tech Bharti",
+          category: "Maharashtra",
+          autoSynced: true,
+          createdAt: 150,
+        },
+        {
+          id: "auto-mh-hidden",
+          title: "Hidden Item",
+          category: "Maharashtra",
+          autoSynced: true,
+          createdAt: 300,
+        },
+      ],
+      hiddenIds: new Set(["auto-mh-hidden"]),
+      nowMs: now,
+    });
+
+    expect(merged.map((x) => x.id)).toEqual(["upd-manual-1", "auto-mh-1"]);
+  });
+
+  it("formats IST sync timestamps cleanly", () => {
+    const stamp = formatSyncStampIN("2027-01-01T01:00:00.000Z");
+    expect(stamp).toContain("01/01/2027");
   });
 });

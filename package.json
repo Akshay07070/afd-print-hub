@@ -8,7 +8,8 @@
     "build": "vite build",
     "lint": "oxlint",
     "test": "vitest run",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sync:bharti": "node scripts/sync-maharashtra-bharti.mjs"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",

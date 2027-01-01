@@ -9,6 +9,10 @@
         ".validate": "newData.hasChildren(['id', 'title', 'officialUrl'])"
       }
     },
+    "exam_sync_meta": {
+      ".read": true,
+      ".write": "auth != null && auth.token.admin === true"
+    },
     "print_orders": {
       "$shopKey": {
         ".read": "auth != null",

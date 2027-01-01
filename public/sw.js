@@ -1,4 +1,4 @@
-const CACHE_NAME = "afd-print-hub-v1";
+const CACHE_NAME = "afd-print-hub-v2";
 const STATIC_ASSETS = ["/", "/favicon.svg", "/manifest.json"];
 
 self.addEventListener("install", (event) => {

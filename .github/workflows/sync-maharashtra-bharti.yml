@@ -1,0 +1,41 @@
+name: Daily Maharashtra Govt Bharti Auto-Sync
+
+on:
+  schedule:
+    # Runs automatically twice daily: 6:00 AM IST & 6:00 PM IST
+    - cron: "30 0,12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-maharashtra-bharti:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Fetch daily Maharashtra Government recruitments
+        env:
+          VITE_FIREBASE_DB_URL: ${{ secrets.VITE_FIREBASE_DB_URL }}
+          FIREBASE_DB_AUTH: ${{ secrets.FIREBASE_DB_AUTH }}
+        run: node scripts/sync-maharashtra-bharti.mjs
+
+      - name: Commit and push updated daily feed
+        run: |
+          if git diff --quiet public/data/maharashtra-bharti.json src/data/maharashtraBhartiSnapshot.json; then
+            echo "No changes in daily Maharashtra recruitment data."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/maharashtra-bharti.json src/data/maharashtraBhartiSnapshot.json
+          DATE_IST=$(TZ="Asia/Kolkata" date "+%Y-%m-%d %H:%M IST")
+          git commit -m "chore(bharti): daily auto-sync Maharashtra govt recruitment ($DATE_IST)"
+          git push
