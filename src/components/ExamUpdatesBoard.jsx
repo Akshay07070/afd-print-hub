@@ -5,6 +5,15 @@ const DB_URL =
   "afdprinthub-default-rtdb.asia-southeast1." +
   "firebasedatabase.app";
 
+const CATEGORY_CHIPS = [
+  { id: "All", label: "सर्व (All)" },
+  { id: "Maharashtra", label: "महाराष्ट्र" },
+  { id: "Central", label: "केंद्र शासन" },
+  { id: "Railway", label: "रेल्वे" },
+  { id: "Banking", label: "बँकिंग" },
+  { id: "Defence", label: "संरक्षण" },
+];
+
 const EMPTY_FORM = {
   id: "",
   section: "Bharti",
@@ -16,7 +25,7 @@ const EMPTY_FORM = {
   posts: "",
   qualification: "",
   ageLimit: "",
-  jobLocation: "संपूर्ण भारत / महाराष्ट्र",
+  jobLocation: "महाराष्ट्र / संपूर्ण भारत",
   feeText: "",
   applyMode: "Online",
   startDate: "",
@@ -37,7 +46,7 @@ const DEFAULT_UPDATES = [
     title: "MPSC राज्यसेवा व गट ब/क — अधिकृत भरती माहिती",
     advtNo: "अधिकृत सूचना पहा",
     summary:
-      "महाराष्ट्र लोकसेवा आयोगामार्फत विविध पदांसाठी ऑनलाइन अर्ज प्रक्रिया राबविली जाते. अर्ज करण्यापूर्वी मूळ जाहिरात तपासा.",
+      "महाराष्ट्र लोकसेवा आयोगामार्फत विविध संवर्ग पदांसाठी ऑनलाइन अर्ज प्रक्रिया राबविली जाते. अर्ज करण्यापूर्वी मूळ जाहिरात तपासा.",
     postRows: [{ name: "विविध संवर्ग पदे", count: "जाहिरातीनुसार" }],
     posts: "जाहिरातीनुसार",
     qualification: "पदवी किंवा जाहिरातीनुसार पात्रता",
@@ -60,7 +69,7 @@ const DEFAULT_UPDATES = [
     id: "rrb-apply-portal",
     section: "Bharti",
     category: "Railway",
-    title: "रेल्वे भरती मंडळ (RRB) — गट ड व इतर पदे माहिती",
+    title: "रेल्वे भरती मंडळ (RRB) — गट ड व तांत्रिक पदे माहिती",
     advtNo: "अधिकृत CEN सूचना पहा",
     summary:
       "भारतीय रेल्वेतील विविध पदांसाठी ऑनलाइन अर्ज मागविले जातात. अचूक पदसंख्या व अटी अधिकृत पोर्टलवर पहाव्यात.",
@@ -91,7 +100,8 @@ const DEFAULT_UPDATES = [
     category: "Railway",
     title: "RRB परीक्षा प्रवेशपत्र व सिटी स्लिप — अधिकृत पोर्टल",
     advtNo: "",
-    summary: "नोंदणी क्रमांक व जन्मतारीख वापरून अधिकृत पोर्टलवरून प्रवेशपत्र डाउनलोड करा.",
+    summary:
+      "नोंदणी क्रमांक व जन्मतारीख वापरून अधिकृत पोर्टलवरून प्रवेशपत्र डाउनलोड करा.",
     postRows: [],
     posts: "",
     qualification: "",
@@ -116,7 +126,8 @@ const DEFAULT_UPDATES = [
     category: "Central",
     title: "UPSC लेखी व अंतिम निकाल PDF — अधिकृत संकेतस्थळ",
     advtNo: "",
-    summary: "केंद्रीय लोकसेवा आयोगाचे ताजे निकाल अधिकृत वेबसाइटवर उपलब्ध आहेत.",
+    summary:
+      "केंद्रीय लोकसेवा आयोगाचे ताजे निकाल अधिकृत वेबसाइटवर उपलब्ध आहेत.",
     postRows: [],
     posts: "",
     qualification: "",
@@ -188,6 +199,28 @@ function computeTotalPosts(postRows, fallbackText) {
   return fallbackText || "अधिकृत सूचनेनुसार";
 }
 
+function getTagStyle(tag) {
+  if (tag === "Last Day" || tag === "Closing Soon") {
+    return {
+      bg: "#fef2f2",
+      border: "#fecaca",
+      color: "#b91c1c",
+    };
+  }
+  if (tag === "Extended") {
+    return {
+      bg: "#fffbeb",
+      border: "#fde68a",
+      color: "#b45309",
+    };
+  }
+  return {
+    bg: "#ecfdf5",
+    border: "#a7f3d0",
+    color: "#047857",
+  };
+}
+
 function checkStoredPremium() {
   try {
     const rawUser = JSON.parse(localStorage.getItem("afd_v5_user") || "null");
@@ -210,7 +243,9 @@ function buildWhatsAppUrl(targetList, activeDetail, targetPhone = "") {
     if (activeDetail.lastDate) {
       lines.push(`शेवटची तारीख: ${formatDateIN(activeDetail.lastDate)}`);
     }
-    lines.push(`अधिकृत लिंक: ${activeDetail.applyUrl || activeDetail.officialUrl}`);
+    lines.push(
+      `अधिकृत लिंक: ${activeDetail.applyUrl || activeDetail.officialUrl}`
+    );
   } else {
     lines.push("*📢 ताज्या भरती, प्रवेशपत्र व निकाल अपडेट्स*");
     targetList.slice(0, 8).forEach((item, i) => {
@@ -260,7 +295,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
         }
       })
       .catch(() => {
-        // Offline fallback default items
+        // Offline hone par default items dikhenge
       });
     return () => {
       alive = false;
@@ -404,6 +439,10 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
   const results = filteredAll.filter((i) => i.section === "Result");
   const activeItem = items.find((i) => i.id === activeId) || null;
 
+  const totalBharti = items.filter((i) => i.section === "Bharti").length;
+  const totalHall = items.filter((i) => i.section === "HallTicket").length;
+  const totalResults = items.filter((i) => i.section === "Result").length;
+
   const handleSingleWhatsApp = () => {
     if (!hasPremium) {
       setNote(
@@ -418,8 +457,119 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
   };
 
   return (
-    <section className="panel stack">
-      {/* Header + Single WhatsApp Action */}
+    <section
+      className="panel stack"
+      style={{
+        padding: 18,
+        borderRadius: 20,
+        border: "1px solid #d5e6e4",
+        background: "linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)",
+        gap: 16,
+      }}
+    >
+      {/* Hero Banner */}
+      <div
+        style={{
+          background:
+            "linear-gradient(125deg, #03252e 0%, #064e59 58%, #0f766e 100%)",
+          color: "#ffffff",
+          borderRadius: 16,
+          padding: "18px 20px",
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 14,
+          boxShadow: "0 12px 26px rgba(3, 37, 46, 0.16)",
+        }}
+      >
+        <div style={{ maxWidth: 540 }}>
+          <span
+            style={{
+              display: "inline-block",
+              padding: "3px 10px",
+              borderRadius: 999,
+              background: "rgba(94, 234, 212, 0.18)",
+              border: "1px solid rgba(94, 234, 212, 0.35)",
+              color: "#99f6e4",
+              fontSize: "0.7rem",
+              fontWeight: 800,
+              marginBottom: 6,
+            }}
+          >
+            अधिकृत पोर्टल निर्देशिका • महाराष्ट्र व भारत
+          </span>
+          <h3 style={{ fontSize: "1.2rem", fontWeight: 800, lineHeight: 1.25 }}>
+            भरती, प्रवेशपत्र व निकाल माहिती केंद्र
+          </h3>
+          <p
+            style={{
+              fontSize: "0.78rem",
+              color: "rgba(226, 232, 240, 0.9)",
+              marginTop: 4,
+            }}
+          >
+            कोणत्याही कार्डवर क्लिक करा — पदसंख्या तक्ता, पात्रता, फी, तारखा व
+            अधिकृत लिंक्स एकाच स्वच्छ पानावर उघडतील.
+          </p>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <div
+            style={{
+              padding: "8px 12px",
+              borderRadius: 12,
+              background: "rgba(255,255,255,0.12)",
+              textAlign: "center",
+              minWidth: 74,
+            }}
+          >
+            <div style={{ fontSize: "1.08rem", fontWeight: 800 }}>
+              {totalBharti}
+            </div>
+            <div style={{ fontSize: "0.66rem", color: "#ccfbf1" }}>भरती</div>
+          </div>
+          <div
+            style={{
+              padding: "8px 12px",
+              borderRadius: 12,
+              background: "rgba(255,255,255,0.12)",
+              textAlign: "center",
+              minWidth: 74,
+            }}
+          >
+            <div style={{ fontSize: "1.08rem", fontWeight: 800 }}>
+              {totalHall}
+            </div>
+            <div style={{ fontSize: "0.66rem", color: "#ccfbf1" }}>
+              प्रवेशपत्र
+            </div>
+          </div>
+          <div
+            style={{
+              padding: "8px 12px",
+              borderRadius: 12,
+              background: "rgba(255,255,255,0.12)",
+              textAlign: "center",
+              minWidth: 74,
+            }}
+          >
+            <div style={{ fontSize: "1.08rem", fontWeight: 800 }}>
+              {totalResults}
+            </div>
+            <div style={{ fontSize: "0.66rem", color: "#ccfbf1" }}>निकाल</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Filter Pills + Search + Single Premium WhatsApp Action */}
       <div
         style={{
           display: "flex",
@@ -429,49 +579,64 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
           gap: 10,
         }}
       >
-        <div>
-          <h3 style={{ fontSize: "1.08rem", fontWeight: 800, color: "#03252e" }}>
-            📋 भरती, प्रवेशपत्र व निकाल माहिती केंद्र
-          </h3>
-          <p className="muted">
-            Kisi bhi update par click karein — poora post table, fee, dates aur official links khulenge
-          </p>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {CATEGORY_CHIPS.map((chip) => {
+            const active = selectedCat === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setSelectedCat(chip.id)}
+                style={{
+                  border: active
+                    ? "1.5px solid #0f766e"
+                    : "1px solid #cbd5e1",
+                  background: active ? "#0f766e" : "#ffffff",
+                  color: active ? "#ffffff" : "#1e293b",
+                  borderRadius: 999,
+                  padding: "6px 13px",
+                  minHeight: 34,
+                  fontSize: "0.75rem",
+                  fontWeight: 700,
+                }}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
         </div>
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           <input
             type="text"
-            placeholder="Bharti ya exam search..."
+            placeholder="भरती किंवा परीक्षा शोधा..."
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
-            style={{ width: 195 }}
+            style={{ width: 205, minHeight: 38 }}
           />
-          <select
-            value={selectedCat}
-            onChange={(e) => setSelectedCat(e.target.value)}
-            style={{ width: 150 }}
-          >
-            <option value="All">All Categories</option>
-            <option value="Maharashtra">Maharashtra</option>
-            <option value="Central">Central Govt</option>
-            <option value="Railway">Railway</option>
-            <option value="Banking">Banking</option>
-            <option value="Defence">Defence</option>
-          </select>
           <button
             type="button"
-            className="adm-act-teal"
-            style={{ background: hasPremium ? "#16a34a" : "#64748b" }}
             onClick={handleSingleWhatsApp}
+            style={{
+              border: "none",
+              borderRadius: 10,
+              padding: "8px 14px",
+              minHeight: 38,
+              background: hasPremium ? "#16a34a" : "#64748b",
+              color: "#ffffff",
+              fontSize: "0.78rem",
+              fontWeight: 800,
+            }}
           >
             {hasPremium
-              ? "📲 WhatsApp par Bhejein"
+              ? "📲 WhatsApp वर पाठवा"
               : "🔒 WhatsApp (Premium)"}
           </button>
           {isEditor && (
             <button
               type="button"
               className="adm-act-teal"
+              style={{ minHeight: 38, padding: "8px 14px" }}
               onClick={() => {
                 if (showForm && form.id) setForm(EMPTY_FORM);
                 setShowForm((v) => !v);
@@ -494,7 +659,14 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
 
       {/* Admin Add / Edit Full Bharti Detail Form */}
       {isEditor && showForm && (
-        <form className="sdesk-setup-grid" onSubmit={handleSave}>
+        <form
+          className="sdesk-setup-grid"
+          style={{
+            border: "1.5px solid #99f6e4",
+            boxShadow: "0 8px 20px rgba(3, 37, 46, 0.06)",
+          }}
+          onSubmit={handleSave}
+        >
           <label>
             Section
             <select
@@ -571,7 +743,9 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
             पदाचे नाव व पद संख्या (Har line par: पदाचे नाव | संख्या)
             <textarea
               rows={3}
-              placeholder={"पॉइंट्समन | 12000\nअसिस्टंट TL & AC | 500\nऑफिस असिस्टंट | 100"}
+              placeholder={
+                "पॉइंट्समन | 12000\nअसिस्टंट TL & AC | 500\nऑफिस असिस्टंट | 100"
+              }
               value={form.postRowsText}
               onChange={(e) =>
                 setForm((p) => ({ ...p, postRowsText: e.target.value }))
@@ -731,21 +905,22 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
         </form>
       )}
 
-      {/* Full Notification Detail Sheet (Original Design) */}
+      {/* Full Notification Detail Sheet */}
       {activeItem && (
         <article
           style={{
-            border: "1.5px solid #99f6e4",
-            borderRadius: 16,
+            border: "1.5px solid #5eead4",
+            borderRadius: 18,
             overflow: "hidden",
             background: "#ffffff",
+            boxShadow: "0 14px 32px rgba(3, 37, 46, 0.1)",
           }}
         >
           <div
             style={{
               background: "linear-gradient(125deg, #03252e 0%, #0f766e 100%)",
               color: "#ffffff",
-              padding: "16px 18px",
+              padding: "18px 20px",
               display: "flex",
               flexWrap: "wrap",
               alignItems: "center",
@@ -759,15 +934,15 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                   display: "inline-block",
                   background: "rgba(255,255,255,0.18)",
                   borderRadius: 999,
-                  padding: "2px 10px",
+                  padding: "3px 10px",
                   fontSize: "0.7rem",
                   fontWeight: 700,
-                  marginBottom: 4,
+                  marginBottom: 6,
                 }}
               >
                 {activeItem.category} • {activeItem.section}
               </span>
-              <h2 style={{ fontSize: "1.12rem", fontWeight: 800 }}>
+              <h2 style={{ fontSize: "1.16rem", fontWeight: 800 }}>
                 {activeItem.title}
               </h2>
             </div>
@@ -797,7 +972,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
               flexWrap: "wrap",
               justifyContent: "space-between",
               gap: 8,
-              padding: "8px 18px",
+              padding: "9px 20px",
               background: "#f0fdfa",
               borderBottom: "1px solid #ccfbf1",
               fontSize: "0.75rem",
@@ -805,33 +980,68 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
               fontWeight: 700,
             }}
           >
-            <span>Post Date: {formatDateIN(activeItem.postDate)}</span>
-            <span>Last Update: {formatDateIN(activeItem.updatedDate)}</span>
+            <span>प्रकाशित दिनांक: {formatDateIN(activeItem.postDate)}</span>
+            <span>शेवटचे अद्यतन: {formatDateIN(activeItem.updatedDate)}</span>
           </div>
 
-          <div className="stack" style={{ padding: 18 }}>
-            {activeItem.advtNo && (
-              <div style={{ fontSize: "0.86rem", fontWeight: 700 }}>
-                जाहिरात क्र.:{" "}
-                <span style={{ color: "#0f766e" }}>{activeItem.advtNo}</span>
-              </div>
-            )}
-            {activeItem.posts && (
-              <div style={{ fontSize: "0.88rem", fontWeight: 800 }}>
-                एकूण जागा:{" "}
-                <span style={{ color: "#03252e" }}>{activeItem.posts}</span>
-              </div>
-            )}
+          <div className="stack" style={{ padding: 20 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+              {activeItem.advtNo && (
+                <span
+                  style={{
+                    padding: "5px 12px",
+                    borderRadius: 10,
+                    background: "#f8fafc",
+                    border: "1px solid #cbd5e1",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                  }}
+                >
+                  जाहिरात क्र.:{" "}
+                  <strong style={{ color: "#0f766e" }}>
+                    {activeItem.advtNo}
+                  </strong>
+                </span>
+              )}
+              {activeItem.posts && (
+                <span
+                  style={{
+                    padding: "5px 12px",
+                    borderRadius: 10,
+                    background: "#ecfeff",
+                    border: "1px solid #99f6e4",
+                    fontSize: "0.8rem",
+                    fontWeight: 800,
+                    color: "#03252e",
+                  }}
+                >
+                  एकूण जागा: {activeItem.posts}
+                </span>
+              )}
+            </div>
+
             {activeItem.summary && (
-              <p style={{ fontSize: "0.84rem", lineHeight: 1.6, color: "#334155" }}>
+              <p
+                style={{
+                  fontSize: "0.85rem",
+                  lineHeight: 1.65,
+                  color: "#334155",
+                }}
+              >
                 {activeItem.summary}
               </p>
             )}
 
-            {/* Post Breakdown Table */}
             {Array.isArray(activeItem.postRows) &&
               activeItem.postRows.length > 0 && (
-                <div className="adm-table-wrap">
+                <div
+                  className="adm-table-wrap"
+                  style={{
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 12,
+                    overflow: "hidden",
+                  }}
+                >
                   <table className="adm-table">
                     <thead>
                       <tr>
@@ -850,7 +1060,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                           </td>
                         </tr>
                       ))}
-                      <tr>
+                      <tr style={{ background: "#f0fdfa" }}>
                         <td colSpan={2}>
                           <strong>एकूण (Total)</strong>
                         </td>
@@ -868,48 +1078,79 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                 </div>
               )}
 
-            {/* Key Facts List */}
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
                 gap: 10,
-                background: "#f8fafc",
-                border: "1px solid #e2e8f0",
-                borderRadius: 12,
-                padding: 12,
-                fontSize: "0.82rem",
               }}
             >
               {activeItem.qualification && (
-                <div>
-                  <strong>शैक्षणिक पात्रता:</strong>{" "}
-                  <span>{activeItem.qualification}</span>
+                <div
+                  style={{
+                    background: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 12,
+                    padding: 12,
+                    fontSize: "0.81rem",
+                  }}
+                >
+                  <div className="muted">शैक्षणिक पात्रता</div>
+                  <strong style={{ color: "#0f172a" }}>
+                    {activeItem.qualification}
+                  </strong>
                 </div>
               )}
               {activeItem.ageLimit && (
-                <div>
-                  <strong>वयाची अट:</strong> <span>{activeItem.ageLimit}</span>
+                <div
+                  style={{
+                    background: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 12,
+                    padding: 12,
+                    fontSize: "0.81rem",
+                  }}
+                >
+                  <div className="muted">वयाची अट</div>
+                  <strong style={{ color: "#0f172a" }}>
+                    {activeItem.ageLimit}
+                  </strong>
                 </div>
               )}
               {activeItem.jobLocation && (
-                <div>
-                  <strong>नोकरी ठिकाण:</strong>{" "}
-                  <span>{activeItem.jobLocation}</span>
+                <div
+                  style={{
+                    background: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 12,
+                    padding: 12,
+                    fontSize: "0.81rem",
+                  }}
+                >
+                  <div className="muted">नोकरी ठिकाण</div>
+                  <strong style={{ color: "#0f172a" }}>
+                    {activeItem.jobLocation}
+                  </strong>
                 </div>
               )}
               {activeItem.feeText && (
-                <div>
-                  <strong>अर्जाची फी:</strong> <span>{activeItem.feeText}</span>
+                <div
+                  style={{
+                    background: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 12,
+                    padding: 12,
+                    fontSize: "0.81rem",
+                  }}
+                >
+                  <div className="muted">अर्जाची फी</div>
+                  <strong style={{ color: "#0f172a" }}>
+                    {activeItem.feeText}
+                  </strong>
                 </div>
               )}
-              <div>
-                <strong>अर्ज करण्याची पद्धत:</strong>{" "}
-                <span>{activeItem.applyMode || "Online"}</span>
-              </div>
             </div>
 
-            {/* Important Dates */}
             {(activeItem.startDate ||
               activeItem.lastDate ||
               activeItem.examDateText) && (
@@ -917,13 +1158,13 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                 style={{
                   borderLeft: "4px solid #0f766e",
                   background: "#f0fdfa",
-                  padding: "10px 14px",
-                  borderRadius: 10,
+                  padding: "12px 16px",
+                  borderRadius: 12,
                   fontSize: "0.82rem",
                 }}
               >
-                <strong style={{ color: "#03252e" }}>महत्वाच्या तारखा:</strong>
-                <ul style={{ marginTop: 6, paddingLeft: 18, lineHeight: 1.7 }}>
+                <strong style={{ color: "#03252e" }}>महत्वाच्या तारखा</strong>
+                <ul style={{ marginTop: 6, paddingLeft: 18, lineHeight: 1.75 }}>
                   {activeItem.startDate && (
                     <li>
                       Online अर्ज सुरू दिनांक:{" "}
@@ -945,97 +1186,96 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
               </div>
             )}
 
-            {/* Official Links Table */}
-            <div className="adm-table-wrap">
-              <table className="adm-table">
-                <thead>
-                  <tr>
-                    <th colSpan={2} style={{ textAlign: "center" }}>
-                      महत्वाच्या अधिकृत लिंक्स (Official Links)
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>
-                      <strong>Short Notice</strong>
-                    </td>
-                    <td>
-                      {activeItem.shortNoticeUrl ? (
-                        <a
-                          href={activeItem.shortNoticeUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ color: "#0f766e", fontWeight: 800 }}
-                        >
-                          पहा ↗
-                        </a>
-                      ) : (
-                        <span className="muted">लवकरच उपलब्ध</span>
-                      )}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <strong>अधिकृत जाहिरात (PDF)</strong>
-                    </td>
-                    <td>
-                      {activeItem.pdfUrl ? (
-                        <a
-                          href={activeItem.pdfUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ color: "#0f766e", fontWeight: 800 }}
-                        >
-                          PDF पहा ↗
-                        </a>
-                      ) : (
-                        <span className="muted">लवकरच उपलब्ध</span>
-                      )}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <strong>Online अर्ज (Apply)</strong>
-                    </td>
-                    <td>
-                      {activeItem.applyUrl ? (
-                        <a
-                          href={activeItem.applyUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ color: "#b91c1c", fontWeight: 800 }}
-                        >
-                          Apply Online ↗
-                        </a>
-                      ) : (
-                        <span className="muted">लवकरच उपलब्ध</span>
-                      )}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <strong>अधिकृत वेबसाइट</strong>
-                    </td>
-                    <td>
-                      <a
-                        href={activeItem.officialUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: "#0f766e", fontWeight: 800 }}
-                      >
-                        भेट द्या ↗
-                      </a>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+            {/* Official Action Link Cards */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+                gap: 10,
+              }}
+            >
+              {activeItem.shortNoticeUrl && (
+                <a
+                  href={activeItem.shortNoticeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    textDecoration: "none",
+                    padding: "11px 14px",
+                    borderRadius: 12,
+                    background: "#f8fafc",
+                    border: "1.5px solid #cbd5e1",
+                    color: "#0f172a",
+                    fontSize: "0.81rem",
+                    fontWeight: 800,
+                    textAlign: "center",
+                  }}
+                >
+                  Short Notice ↗
+                </a>
+              )}
+              {activeItem.pdfUrl && (
+                <a
+                  href={activeItem.pdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    textDecoration: "none",
+                    padding: "11px 14px",
+                    borderRadius: 12,
+                    background: "#f0fdfa",
+                    border: "1.5px solid #5eead4",
+                    color: "#0f766e",
+                    fontSize: "0.81rem",
+                    fontWeight: 800,
+                    textAlign: "center",
+                  }}
+                >
+                  जाहिरात PDF ↗
+                </a>
+              )}
+              {activeItem.applyUrl && (
+                <a
+                  href={activeItem.applyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    textDecoration: "none",
+                    padding: "11px 14px",
+                    borderRadius: 12,
+                    background: "#b91c1c",
+                    color: "#ffffff",
+                    fontSize: "0.81rem",
+                    fontWeight: 800,
+                    textAlign: "center",
+                  }}
+                >
+                  Apply Online ↗
+                </a>
+              )}
+              <a
+                href={activeItem.officialUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  textDecoration: "none",
+                  padding: "11px 14px",
+                  borderRadius: 12,
+                  background: "#03252e",
+                  color: "#ffffff",
+                  fontSize: "0.81rem",
+                  fontWeight: 800,
+                  textAlign: "center",
+                }}
+              >
+                अधिकृत वेबसाइट ↗
+              </a>
             </div>
           </div>
         </article>
       )}
 
-      {/* Main Listing + Right Sidebar */}
+      {/* Main Feed Cards + Right Sidebar */}
       <div
         style={{
           display: "grid",
@@ -1044,122 +1284,137 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
           alignItems: "start",
         }}
       >
-        <div className="adm-table-wrap">
-          <table className="adm-table">
-            <thead>
-              <tr>
-                <th>BHARTI / POST (CLICK FOR FULL PAGE)</th>
-                <th>LAST DATE</th>
-                {isEditor && <th>ACTION</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {bhartiRows.length === 0 ? (
-                <tr>
-                  <td colSpan={isEditor ? 3 : 2} className="muted">
-                    Is filter me koi update nahi mila.
-                  </td>
-                </tr>
-              ) : (
-                bhartiRows.map((row) => (
-                  <tr key={row.id}>
-                    <td>
+        <div className="stack" style={{ gap: 10 }}>
+          {bhartiRows.length === 0 ? (
+            <div className="panel muted">Is filter me koi bharti nahi mili.</div>
+          ) : (
+            bhartiRows.map((row) => {
+              const badge = getTagStyle(row.tag);
+              const isSelected = activeId === row.id;
+              return (
+                <article
+                  key={row.id}
+                  style={{
+                    border: isSelected
+                      ? "2px solid #0f766e"
+                      : "1px solid #dbe6e4",
+                    borderLeft: "4px solid #0f766e",
+                    borderRadius: 14,
+                    padding: "13px 15px",
+                    background: isSelected ? "#f0fdfa" : "#ffffff",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                    boxShadow: "0 4px 12px rgba(15, 23, 42, 0.04)",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 6,
+                    }}
+                  >
+                    <span
+                      style={{
+                        padding: "2px 9px",
+                        borderRadius: 999,
+                        background: "#f0fdfa",
+                        border: "1px solid #99f6e4",
+                        color: "#0f766e",
+                        fontSize: "0.69rem",
+                        fontWeight: 800,
+                      }}
+                    >
+                      {row.category}
+                    </span>
+                    {row.tag && (
+                      <span
+                        style={{
+                          padding: "2px 9px",
+                          borderRadius: 999,
+                          background: badge.bg,
+                          border: `1px solid ${badge.border}`,
+                          color: badge.color,
+                          fontSize: "0.69rem",
+                          fontWeight: 800,
+                        }}
+                      >
+                        {row.tag}
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveId(row.id)}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      padding: 0,
+                      textAlign: "left",
+                      color: "#03252e",
+                      fontSize: "0.94rem",
+                      fontWeight: 800,
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {row.title} →
+                  </button>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      fontSize: "0.75rem",
+                      color: "#475569",
+                    }}
+                  >
+                    <span>
+                      {row.posts ? `जागा: ${row.posts}` : "अधिकृत माहिती पहा"}
+                    </span>
+                    <strong style={{ color: "#0f766e" }}>
+                      अंतिम दिनांक: {formatDateIN(row.lastDate)}
+                    </strong>
+                  </div>
+
+                  {isEditor && (
+                    <div className="adm-user-actions">
                       <button
                         type="button"
-                        onClick={() => setActiveId(row.id)}
-                        style={{
-                          border: "none",
-                          background: "transparent",
-                          padding: 0,
-                          textAlign: "left",
-                          color: "#03252e",
-                          fontWeight: 800,
-                          fontSize: "0.84rem",
-                        }}
+                        className="adm-act-amber"
+                        onClick={() => handleEdit(row)}
                       >
-                        {row.title} →
+                        Edit
                       </button>
-                      <div
-                        style={{
-                          marginTop: 4,
-                          display: "flex",
-                          flexWrap: "wrap",
-                          gap: 6,
-                          fontSize: "0.7rem",
-                        }}
+                      <button
+                        type="button"
+                        className="adm-act-red"
+                        onClick={() => handleDelete(row.id)}
                       >
-                        <span
-                          style={{
-                            padding: "2px 7px",
-                            borderRadius: 999,
-                            background: "#f0fdfa",
-                            border: "1px solid #99f6e4",
-                            color: "#0f766e",
-                            fontWeight: 700,
-                          }}
-                        >
-                          {row.category}
-                        </span>
-                        {row.posts && (
-                          <span className="muted">{row.posts}</span>
-                        )}
-                      </div>
-                    </td>
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      <strong style={{ color: "#0f766e" }}>
-                        {formatDateIN(row.lastDate)}
-                      </strong>
-                      {row.tag && (
-                        <div
-                          style={{
-                            marginTop: 4,
-                            fontSize: "0.68rem",
-                            fontWeight: 700,
-                            color:
-                              row.tag === "Last Day" ||
-                              row.tag === "Closing Soon"
-                                ? "#b91c1c"
-                                : "#b45309",
-                          }}
-                        >
-                          {row.tag}
-                        </div>
-                      )}
-                    </td>
-                    {isEditor && (
-                      <td>
-                        <div className="adm-user-actions">
-                          <button
-                            type="button"
-                            className="adm-act-amber"
-                            onClick={() => handleEdit(row)}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="adm-act-red"
-                            onClick={() => handleDelete(row.id)}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </td>
-                    )}
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })
+          )}
         </div>
 
-        <div className="stack">
+        <div className="stack" style={{ gap: 12 }}>
           <div
             style={{
-              border: "1px solid #cbd5e1",
-              borderRadius: 12,
-              padding: 12,
-              background: "#f8fafc",
+              border: "1px solid #d5e6e4",
+              borderRadius: 14,
+              padding: 14,
+              background: "#ffffff",
+              boxShadow: "0 4px 12px rgba(15, 23, 42, 0.03)",
             }}
           >
             <div
@@ -1167,11 +1422,11 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                 display: "inline-block",
                 background: "#0f766e",
                 color: "#ffffff",
-                borderRadius: 6,
-                padding: "3px 10px",
-                fontSize: "0.78rem",
+                borderRadius: 999,
+                padding: "4px 12px",
+                fontSize: "0.76rem",
                 fontWeight: 800,
-                marginBottom: 8,
+                marginBottom: 10,
               }}
             >
               प्रवेशपत्र (Hall Ticket)
@@ -1188,8 +1443,8 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                 <li
                   key={ht.id}
                   style={{
-                    borderBottom: "1px solid #e2e8f0",
-                    paddingBottom: 6,
+                    borderBottom: "1px solid #f1f5f9",
+                    paddingBottom: 7,
                     fontSize: "0.8rem",
                     display: "flex",
                     justifyContent: "space-between",
@@ -1206,7 +1461,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                       padding: 0,
                       textAlign: "left",
                       color: "#0f172a",
-                      fontWeight: 600,
+                      fontWeight: 700,
                     }}
                   >
                     » {ht.title}
@@ -1236,10 +1491,11 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
 
           <div
             style={{
-              border: "1px solid #cbd5e1",
-              borderRadius: 12,
-              padding: 12,
-              background: "#f8fafc",
+              border: "1px solid #d5e6e4",
+              borderRadius: 14,
+              padding: 14,
+              background: "#ffffff",
+              boxShadow: "0 4px 12px rgba(15, 23, 42, 0.03)",
             }}
           >
             <div
@@ -1247,11 +1503,11 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                 display: "inline-block",
                 background: "#03252e",
                 color: "#ffffff",
-                borderRadius: 6,
-                padding: "3px 10px",
-                fontSize: "0.78rem",
+                borderRadius: 999,
+                padding: "4px 12px",
+                fontSize: "0.76rem",
                 fontWeight: 800,
-                marginBottom: 8,
+                marginBottom: 10,
               }}
             >
               निकाल (Results)
@@ -1268,8 +1524,8 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                 <li
                   key={resItem.id}
                   style={{
-                    borderBottom: "1px solid #e2e8f0",
-                    paddingBottom: 6,
+                    borderBottom: "1px solid #f1f5f9",
+                    paddingBottom: 7,
                     fontSize: "0.8rem",
                     display: "flex",
                     justifyContent: "space-between",
@@ -1286,7 +1542,7 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
                       padding: 0,
                       textAlign: "left",
                       color: "#0f172a",
-                      fontWeight: 600,
+                      fontWeight: 700,
                     }}
                   >
                     » {resItem.title}
@@ -1317,9 +1573,9 @@ export default function ExamUpdatesBoard({ isEditor = false, user = null }) {
       </div>
 
       <p style={{ fontSize: "0.71rem", color: "#64748b", textAlign: "center" }}>
-        Disclaimer: Ye private cyber-cafe information board hai; kisi sarkari
-        vibhag se juda nahi hai. Aavedan se pehle sambandhit official website
-        par notification zaroor padhein.
+        Disclaimer: हे खाजगी सायबर-कॅफे माहिती केंद्र आहे; कोणत्याही शासकीय
+        विभागाशी संलग्न नाही. अर्ज करण्यापूर्वी अधिकृत संकेतस्थळावरील मूळ
+        जाहिरात अवश्य वाचा.
       </p>
     </section>
   );
