@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cleanTranslatedMarathiTitle,
   computeStatusTag,
   decodeHtmlEntities,
   detectSection,
@@ -24,6 +25,7 @@ import {
   parseMahagencoHtml,
   parseMmrdaHtml,
   parseS3WaasHtml,
+  sanitizeRssHeadline,
   translateRecordsToMarathi,
 } from "../lib/maharashtraBhartiFetcher";
 
@@ -277,6 +279,54 @@ describe("maharashtraBhartiFetcher helpers", () => {
     expect(translated[0].originalTitle).toBe("Revenue Servant (Kotwal) Recruitment 2026");
     expect(translated[0].title).toContain("महसूल सेवक");
     expect(translated[0].title).toContain("कोतवाल");
+  });
+
+  it("strips clickbait phrases and third-party CTAs via sanitizeRssHeadline and normalizes Marathi terms", () => {
+    expect(
+      sanitizeRssHeadline(
+        "Good news: A massive recruitment drive for 17,000 positions will take place at SBI in 2027.",
+        { section: "Bharti", posts: "17,000" }
+      )
+    ).toBe("Recruitment for 17,000 positions at SBI in 2027.");
+
+    expect(
+      sanitizeRssHeadline(
+        "NABARD Grade A Recruitment 2027: Apply for 158 Assistant Manager posts at nabard.org, direct link to register here",
+        { section: "Bharti", posts: "158" }
+      )
+    ).toBe("NABARD Grade A Recruitment 2027: Apply for 158 Assistant Manager posts");
+
+    expect(
+      sanitizeRssHeadline(
+        "BSF ASI Steno Result 2026 OUT: 4,534 Candidates Shortlisted for Skill Test, Download PDF at rectt.bsf.gov.in",
+        { section: "Result" }
+      )
+    ).toBe("BSF ASI Steno Result 2026 Declared: 4,534 Candidates Shortlisted for Skill Test");
+
+    expect(
+      sanitizeRssHeadline(
+        "Bank of Maharashtra Recruitment 2027: Only 3 days left to apply for 500 posts",
+        { section: "Bharti", posts: "500" }
+      )
+    ).toBe("Bank of Maharashtra Recruitment 2027: 500 Posts");
+
+    expect(
+      sanitizeRssHeadline(
+        "Airforce Agniveer result 2027: IAF Intake 02/2027 result expected soon at iafrecruitment.edcil.co.in; che",
+        { section: "Result" }
+      )
+    ).toBe("Airforce Agniveer result 2027: IAF Intake 02/2027 result expected soon");
+
+    expect(
+      sanitizeRssHeadline(
+        "MPSC Exam Exclusive: स्पर्धा परीक्षार्थींना मोठा दिलासा! २०२७ चे वेळापत्रक डिसेंबरअखेरीस",
+        { section: "HallTicket" }
+      )
+    ).toBe("MPSC २०२७ चे वेळापत्रक डिसेंबरअखेरीस");
+
+    expect(cleanTranslatedMarathiTitle("CRPF भर्ती 2027 ॲडमिट कार्ड बाहेर")).toBe(
+      "CRPF भरती 2027 प्रवेशपत्र जाहीर"
+    );
   });
 });
 

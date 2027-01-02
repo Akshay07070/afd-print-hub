@@ -22,7 +22,7 @@ const DB_URL =
   "afdprinthub-default-rtdb.asia-southeast1." +
   "firebasedatabase.app";
 
-const AUTO_FEED_CACHE_KEY = "afd_v5_all_gov_bharti_mr_v3";
+const AUTO_FEED_CACHE_KEY = "afd_v5_all_gov_bharti_mr_v4";
 const HIDDEN_AUTO_IDS_KEY = "afd_v5_hidden_auto_exam_ids";
 const DAILY_SNAPSHOT_URL = "/data/maharashtra-bharti.json";
 const LIVE_API_URL = "/api/maharashtra-bharti";
