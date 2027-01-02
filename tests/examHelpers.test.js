@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPageNumbers,
+  buildWebsiteBhartiUrl,
   buildWhatsAppText,
   computeTotalPosts,
   deriveDisplayPostRows,
@@ -18,6 +19,7 @@ import {
   mergeExamUpdateFeeds,
   paginateItems,
   parseBhartiHashPostId,
+  parseBhartiPostIdFromLocation,
   parsePostRows,
   rowsToTextarea,
 } from "../src/utils/examHelpers";
@@ -85,18 +87,60 @@ describe("examHelpers", () => {
     expect(isClosingSoonUpdate({ lastDate: "2027-01-05" }, 7, now)).toBe(false);
   });
 
-  it("builds formatted WhatsApp summary message including age limit", () => {
-    const msg = buildWhatsAppText([], {
-      title: "MPSC Test",
-      posts: "500",
-      ageLimit: "18 ते 38 वर्षे",
-      lastDate: "2027-02-10",
-      officialUrl: "https://mpsc.gov.in",
-    });
-    expect(msg).toContain("MPSC Test");
-    expect(msg).toContain("वयाची अट: 18 ते 38 वर्षे");
-    expect(msg).toContain("10/02/2027");
-    expect(msg).toContain("https://mpsc.gov.in");
+  it("builds formatted WhatsApp summary message with website link instead of external link", () => {
+    const site = "https://darksalmon-hare-97.hostingersite.com/";
+    const singleMsg = buildWhatsAppText(
+      [],
+      {
+        id: "auto-mh-101",
+        title: "MPSC Test",
+        posts: "500",
+        ageLimit: "18 ते 38 वर्षे",
+        lastDate: "2027-02-10",
+        officialUrl: "https://mpsc.gov.in",
+      },
+      site
+    );
+    expect(singleMsg).toContain("MPSC Test");
+    expect(singleMsg).toContain("वयाची अट: 18 ते 38 वर्षे");
+    expect(singleMsg).toContain("10/02/2027");
+    expect(singleMsg).toContain(
+      "https://darksalmon-hare-97.hostingersite.com/?bharti=auto-mh-101"
+    );
+    expect(singleMsg).not.toContain("https://mpsc.gov.in");
+
+    const listMsg = buildWhatsAppText(
+      [
+        {
+          id: "auto-mh-202",
+          title: "Nagpur Lab Tech Bharti",
+          lastDate: "2027-01-08",
+          officialUrl: "https://nagpur.gov.in/notice.pdf",
+        },
+      ],
+      null,
+      site
+    );
+    expect(listMsg).toContain(
+      "https://darksalmon-hare-97.hostingersite.com/?bharti=auto-mh-202"
+    );
+    expect(listMsg).toContain(
+      "https://darksalmon-hare-97.hostingersite.com/?view=bharti"
+    );
+    expect(listMsg).not.toContain("nagpur.gov.in");
+
+    expect(buildWebsiteBhartiUrl(site, "post 1")).toBe(
+      "https://darksalmon-hare-97.hostingersite.com/?bharti=post%201"
+    );
+    expect(buildWebsiteBhartiUrl(site)).toBe(
+      "https://darksalmon-hare-97.hostingersite.com/?view=bharti"
+    );
+    expect(parseBhartiPostIdFromLocation("", "?bharti=auto-mh-101")).toBe(
+      "auto-mh-101"
+    );
+    expect(parseBhartiPostIdFromLocation("#home/bharti/auto-mh-202", "")).toBe(
+      "auto-mh-202"
+    );
   });
 
   it("maps status tags, section keys, categories, and default age limits to Marathi", () => {

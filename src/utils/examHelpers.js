@@ -75,7 +75,34 @@ export function isClosingSoonUpdate(row, withinDays = 7, nowMs = Date.now()) {
   return days !== null && days >= 0 && days <= withinDays;
 }
 
-export function buildWhatsAppText(targetList, activeDetail) {
+export function cleanSiteBaseUrl(rawBaseUrl = "") {
+  const candidate =
+    String(rawBaseUrl || "").trim() ||
+    (typeof window !== "undefined" && window.location?.origin
+      ? window.location.origin
+      : "");
+  if (!candidate) return "";
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    return parsed.origin;
+  } catch {
+    return "";
+  }
+}
+
+export function buildWebsiteBhartiUrl(siteBaseUrl = "", postId = "") {
+  const base = cleanSiteBaseUrl(siteBaseUrl);
+  if (!base) return "";
+  const cleanId = String(postId || "").trim();
+  if (cleanId) {
+    return `${base}/?bharti=${encodeURIComponent(cleanId)}`;
+  }
+  return `${base}/?view=bharti`;
+}
+
+export function buildWhatsAppText(targetList, activeDetail, siteBaseUrl = "") {
+  const base = cleanSiteBaseUrl(siteBaseUrl);
   const lines = [];
   if (activeDetail) {
     lines.push(`*📢 ${activeDetail.title}*`);
@@ -91,15 +118,29 @@ export function buildWhatsAppText(targetList, activeDetail) {
     if (activeDetail.lastDate) {
       lines.push(`शेवटची तारीख: ${formatDateIN(activeDetail.lastDate)}`);
     }
-    lines.push(
-      `अधिकृत लिंक: ${activeDetail.applyUrl || activeDetail.officialUrl}`
-    );
+    const shareLink =
+      buildWebsiteBhartiUrl(base, activeDetail.id) ||
+      activeDetail.applyUrl ||
+      activeDetail.officialUrl;
+    if (shareLink) {
+      lines.push(`🌐 सविस्तर जाहिरात व अर्ज लिंक: ${shareLink}`);
+    }
   } else {
     lines.push("*📢 ताज्या महाराष्ट्र व केंद्र शासन, बँकिंग, आर्मी/अग्निवीर व रेल्वे भरती अपडेट्स*");
     (targetList || []).slice(0, 8).forEach((item, i) => {
       const dt = item.lastDate ? ` (अंतिम: ${formatDateIN(item.lastDate)})` : "";
-      lines.push(`${i + 1}. *${item.title}*${dt}\n🔗 ${item.officialUrl}`);
+      const itemLink =
+        buildWebsiteBhartiUrl(base, item.id) || item.officialUrl || "";
+      lines.push(
+        itemLink
+          ? `${i + 1}. *${item.title}*${dt}\n🔗 ${itemLink}`
+          : `${i + 1}. *${item.title}*${dt}`
+      );
     });
+    const portalLink = buildWebsiteBhartiUrl(base);
+    if (portalLink) {
+      lines.push(`\n🌐 सर्व ताज्या भरती अपडेट्स पहा:\n${portalLink}`);
+    }
   }
   return lines.join("\n");
 }
@@ -244,6 +285,17 @@ export function parseBhartiHashPostId(hash) {
   } catch {
     return match[1];
   }
+}
+
+export function parseBhartiPostIdFromLocation(hash = "", search = "") {
+  try {
+    const params = new URLSearchParams(String(search || ""));
+    const fromQuery = String(params.get("bharti") || "").trim();
+    if (fromQuery) return fromQuery;
+  } catch {
+    // ignore invalid query string
+  }
+  return parseBhartiHashPostId(hash);
 }
 
 export function paginateItems(list, page = 1, pageSize = 10) {

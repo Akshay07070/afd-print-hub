@@ -229,8 +229,13 @@ function checkStoredPremium() {
   }
 }
 
-function buildWhatsAppUrl(targetList, activeDetail, targetPhone = "") {
-  const text = buildWhatsAppText(targetList, activeDetail);
+function buildWhatsAppUrl(
+  targetList,
+  activeDetail,
+  targetPhone = "",
+  siteBaseUrl = ""
+) {
+  const text = buildWhatsAppText(targetList, activeDetail, siteBaseUrl);
   const digits = String(targetPhone || "")
     .replace(/\D/g, "")
     .slice(-10);
@@ -729,11 +734,13 @@ export default function ExamUpdatesBoard({
   const totalResults = items.filter((i) => i.section === "Result").length;
 
   const handleCopyWhatsApp = async () => {
-    const text = buildWhatsAppText(filteredAll, activeItem);
+    const siteBaseUrl =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const text = buildWhatsAppText(filteredAll, activeItem, siteBaseUrl);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedWa(true);
-      setNote("WhatsApp message copy ho gaya!");
+      setNote("WhatsApp message website link sahit copy ho gaya!");
       setTimeout(() => setCopiedWa(false), 2000);
     } catch {
       setNote("Copy nahi ho saka — browser permission check karein.");
@@ -748,8 +755,15 @@ export default function ExamUpdatesBoard({
       window.location.hash = "#premium";
       return;
     }
+    const siteBaseUrl =
+      typeof window !== "undefined" ? window.location.origin : "";
     const targetPhone = waNumber || user?.phone || "";
-    const url = buildWhatsAppUrl(filteredAll, activeItem, targetPhone);
+    const url = buildWhatsAppUrl(
+      filteredAll,
+      activeItem,
+      targetPhone,
+      siteBaseUrl
+    );
     window.open(url, "_blank", "noopener,noreferrer");
   };
 

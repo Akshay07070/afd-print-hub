@@ -25,7 +25,7 @@ import {
   setStoredLang,
   t as tr,
 } from "./utils/i18n";
-import { parseBhartiHashPostId } from "./utils/examHelpers";
+import { parseBhartiPostIdFromLocation } from "./utils/examHelpers";
 import {
   clearPendingCheckout,
   clearPhonePeReturnParams,
@@ -43,6 +43,7 @@ import {
   runRazorpayCheckout,
 } from "./utils/razorpayClient";
 import CustomerAuth from "./components/CustomerAuth";
+import ExamUpdatesBoard from "./components/ExamUpdatesBoard";
 import ToolsSection from "./components/ToolsSection";
 import "./App.css";
 import "./theme.css";
@@ -159,8 +160,19 @@ export default function App() {
   };
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeExamPostId, setActiveExamPostId] = useState(() =>
-    parseBhartiHashPostId(window.location.hash)
+    parseBhartiPostIdFromLocation(window.location.hash, window.location.search)
   );
+  const [publicBhartiMode, setPublicBhartiMode] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return Boolean(
+        parseBhartiPostIdFromLocation(window.location.hash, window.location.search) ||
+          params.get("view") === "bharti"
+      );
+    } catch {
+      return false;
+    }
+  });
   const [category, setCategory] = useState("home");
   const [search, setSearch] = useState("");
   const [user, setUser] = useState(() => ({
@@ -285,43 +297,65 @@ export default function App() {
       setCategory("home");
       setActiveExamPostId(cleanId);
       const baseTab = tab === "tools" ? "tools" : "home";
+      const nextUrl = !isCustomerLoggedIn
+        ? `/?bharti=${encodeURIComponent(cleanId)}`
+        : `/#${baseTab}/bharti/${encodeURIComponent(cleanId)}`;
       window.history.pushState(
-        { afdTab: baseTab, afdToolId: null, afdExamPostId: cleanId },
+        {
+          afdTab: baseTab,
+          afdToolId: null,
+          afdExamPostId: cleanId,
+          afdCanGoBack: true,
+        },
         "",
-        `#${baseTab}/bharti/${encodeURIComponent(cleanId)}`
+        nextUrl
       );
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
-    [tab]
+    [tab, isCustomerLoggedIn]
   );
 
   const closeExamPost = useCallback(() => {
-    if (window.history.state?.afdExamPostId) {
+    if (window.history.state?.afdExamPostId && window.history.state?.afdCanGoBack) {
       window.history.back();
       return;
     }
     setActiveExamPostId("");
     const baseTab = tab === "tools" ? "tools" : "home";
+    const nextUrl = !isCustomerLoggedIn ? "/?view=bharti" : `/#${baseTab}`;
     window.history.replaceState(
-      { afdTab: baseTab, afdToolId: null, afdExamPostId: "" },
+      { afdTab: baseTab, afdToolId: null, afdExamPostId: "", afdCanGoBack: false },
       "",
-      `#${baseTab}`
+      nextUrl
     );
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [tab]);
+  }, [tab, isCustomerLoggedIn]);
 
   useEffect(() => {
+    if (isAdmin || isQrPrint || isDisplay) return;
     const validTabs = ["home", "tools", "idcard", "shop", "wallet", "premium"];
     const hashTab = window.location.hash.replace("#", "").split("/")[0];
     const startTab = validTabs.includes(hashTab) ? hashTab : "home";
-    const initialPostId = parseBhartiHashPostId(window.location.hash);
-    const initialHash = initialPostId
-      ? `#${startTab}/bharti/${encodeURIComponent(initialPostId)}`
-      : `#${startTab}`;
+    const initialPostId = parseBhartiPostIdFromLocation(
+      window.location.hash,
+      window.location.search
+    );
+    const params = new URLSearchParams(window.location.search);
+    const hasQueryBharti = Boolean(params.get("bharti") || params.get("view") === "bharti");
+    const initialUrl = hasQueryBharti
+      ? `${window.location.pathname}${window.location.search}`
+      : initialPostId
+      ? `/#${startTab}/bharti/${encodeURIComponent(initialPostId)}`
+      : `/#${startTab}`;
     window.history.replaceState(
-      { afdTab: startTab, afdToolId: null, afdExamPostId: initialPostId },
+      {
+        afdTab: startTab,
+        afdToolId: null,
+        afdExamPostId: initialPostId,
+        afdCanGoBack: false,
+      },
       "",
-      initialHash
+      initialUrl
     );
 
     const handlePopState = (e) => {
@@ -330,7 +364,10 @@ export default function App() {
       const nextPostId =
         typeof state?.afdExamPostId === "string"
           ? state.afdExamPostId
-          : parseBhartiHashPostId(window.location.hash);
+          : parseBhartiPostIdFromLocation(
+              window.location.hash,
+              window.location.search
+            );
       setActiveExamPostId(nextPostId);
       if (nextPostId) {
         setCategory("home");
@@ -347,7 +384,7 @@ export default function App() {
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+  }, [isAdmin, isQrPrint, isDisplay]);
 
   useEffect(() => {
     const playBeep = () => {
@@ -1400,6 +1437,58 @@ export default function App() {
           onRejectPlan={handleRejectPlan}
         />
       </Suspense>
+    );
+  }
+
+  if (!isCustomerLoggedIn && publicBhartiMode) {
+    return (
+      <div
+        style={{
+          minHeight: "100dvh",
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        <header className="topbar">
+          <div className="topbar-row">
+            <div className="topbar-brand">
+              <h1 className="brand-title">{settings.shopName}</h1>
+              <p className="brand-sub">
+                महाराष्ट्र व केंद्र शासन भरती • ऑनलाइन फॉर्म व प्रिंट सेवा
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              {activeExamPostId && (
+                <button
+                  type="button"
+                  className="btn-amber"
+                  style={{ minHeight: 36, padding: "7px 12px", fontSize: "0.78rem" }}
+                  onClick={closeExamPost}
+                >
+                  📋 सर्व भरती
+                </button>
+              )}
+              <button
+                type="button"
+                className="mobile-menu-btn"
+                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                onClick={() => setPublicBhartiMode(false)}
+              >
+                🔐 Login / Tools
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="main-container" style={{ flex: "1 0 auto" }}>
+          <ExamUpdatesBoard
+            user={null}
+            activePostId={activeExamPostId}
+            onOpenPost={openExamPost}
+            onClosePost={closeExamPost}
+          />
+        </main>
+      </div>
     );
   }
 
