@@ -475,3 +475,63 @@ export async function fetchCloudOrderStatus(orderId, ownerPhone) {
     return null;
   }
 }
+
+export async function fetchCloudShopSettings() {
+  const endpoints = ["/api/cloud?path=shop_settings.json", cloudUrl("shop_settings.json")];
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data && typeof data === "object" && !data.error) {
+        return {
+          shopName: String(data.shopName || "").trim(),
+          upiId: String(data.upiId || "").trim(),
+          upiQrImage: String(data.upiQrImage || "").trim(),
+          whatsappPhone: String(data.whatsappPhone || "").trim(),
+          updatedAt: Number(data.updatedAt) || 0,
+        };
+      }
+    } catch {
+      // try next endpoint
+    }
+  }
+  return null;
+}
+
+export async function pushCloudShopSettings(publicSettings) {
+  if (!publicSettings || typeof publicSettings !== "object") return false;
+  const payload = {
+    shopName: String(publicSettings.shopName || "").trim(),
+    upiId: String(publicSettings.upiId || "").trim(),
+    upiQrImage: String(publicSettings.upiQrImage || "").trim(),
+    whatsappPhone: String(publicSettings.whatsappPhone || "").trim(),
+    updatedAt: Date.now(),
+  };
+
+  // Try server proxy first (uses FIREBASE_DB_AUTH when configured), then direct RTDB
+  const attempts = [
+    {
+      url: "/api/cloud?path=shop_settings.json",
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+    },
+    {
+      url: cloudUrl("shop_settings.json"),
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+    },
+  ];
+
+  for (const attempt of attempts) {
+    try {
+      const res = await fetch(attempt.url, {
+        method: "PUT",
+        headers: attempt.headers,
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) return true;
+    } catch {
+      // try next endpoint
+    }
+  }
+  return false;
+}

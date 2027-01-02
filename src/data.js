@@ -1,6 +1,9 @@
+const ENV_DEFAULT_UPI = String(import.meta.env?.VITE_DEFAULT_UPI_ID || "").trim();
+const ENV_WHATSAPP_PHONE = String(import.meta.env?.VITE_WHATSAPP_PHONE || "").trim();
+
 export const CONFIG = {
   name: "AFD Cyber Cafe & Print Hub",
-  upiId: "yourshop@upi",
+  upiId: ENV_DEFAULT_UPI || "yourshop@upi",
   adminPin: "1234",
   license: {
     plan: "Monthly Cyber Cafe License (₹499/mo)",
@@ -18,19 +21,21 @@ export const CONFIG = {
     title: "Online Janseva Kendra",
     subtitle:
       "Tax ID Card, Photo ID Print, Passport Photo, Online Form & Color Printing - Best Rates!",
-    contactPhone: "8007682488",
+    contactPhone: ENV_WHATSAPP_PHONE || "8007682488",
   },
 };
 
 export const INITIAL_SETTINGS = {
   shopName: CONFIG.name,
   upiId: CONFIG.upiId,
+  upiQrImage: "",
+  whatsappPhone: CONFIG.sponsored.contactPhone,
   adminPassword: CONFIG.adminPin,
   licenseExpiryMs: new Date("2027-01-14T10:12:31+05:30").getTime(),
   sponsorEnabled: true,
   sponsorTitle: CONFIG.sponsored.title,
   sponsorSubtitle: CONFIG.sponsored.subtitle,
-  sponsorLink: "https://wa.me/918007682488",
+  sponsorLink: `https://wa.me/91${CONFIG.sponsored.contactPhone.replace(/\D/g, "").slice(-10)}`,
   sponsorImageUrl: "",
   adsenseEnabled: false,
   adsenseClient: "ca-pub-XXXXXXXXXXXXXXXX",

@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { QRCodeSVG } from "qrcode.react";
+import UpiPaymentCard from "./UpiPaymentCard";
+import { cleanWhatsAppPhone } from "../utils/upiHelpers";
 
 export default function PremiumSection({
   plans = [],
   activePlan,
+  shopName = "AFD Print Hub",
   activeUpiId,
-  buildUpiUrl,
+  upiQrImage = "",
+  whatsappPhone = "8007682488",
   onCopyUpi,
   onSubmitPlanRequest,
   pgGateway = { configured: false, mode: "sandbox" },
@@ -16,7 +19,9 @@ export default function PremiumSection({
   const [err, setErr] = useState("");
   const [pgBusy, setPgBusy] = useState(false);
   const [pgError, setPgError] = useState("");
-  const [showManualUpi, setShowManualUpi] = useState(false);
+
+  const hasApiGateway = Boolean(pgGateway?.configured);
+  const waNumber = cleanWhatsAppPhone(whatsappPhone, "918007682488");
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -45,23 +50,11 @@ export default function PremiumSection({
     } catch (e) {
       setPgError(
         e?.message ||
-          "PhonePe Gateway abhi active nahi hai. Neeche Manual UPI QR + UTR use karein."
+          "Online gateway abhi busy hai. Neeche Direct UPI QR / Copy UPI ID se pay karein."
       );
-      setShowManualUpi(true);
       setPgBusy(false);
     }
   };
-
-  const modeClass = pgGateway?.configured
-    ? pgGateway.mode === "production"
-      ? "is-live"
-      : "is-sandbox"
-    : "is-setup";
-  const modeLabel = pgGateway?.configured
-    ? pgGateway.mode === "production"
-      ? "🟢 Live Active"
-      : "🟡 Sandbox Test Mode"
-    : "⚙️ Keys Pending (UPI Fallback)";
 
   return (
     <section className="panel stack">
@@ -70,7 +63,7 @@ export default function PremiumSection({
         <p className="muted">
           {activePlan
             ? `Active Plan: ${activePlan.name} (${activePlan.discountPercent}% off)`
-            : "Plan chunein aur PhonePe Payment Gateway se turant activate karein (ya Manual UPI QR + UTR use karein)."}
+            : "Plan chunein, PhonePe / GPay / Paytm QR ya UPI ID se payment karein aur 12-digit UTR submit karein."}
         </p>
       </div>
 
@@ -128,7 +121,6 @@ export default function PremiumSection({
                 setErr("");
                 setPgError("");
                 setUtr("");
-                setShowManualUpi(!pgGateway?.configured);
                 setSelectedPlan(plan);
               }}
             >
@@ -140,138 +132,121 @@ export default function PremiumSection({
 
       {selectedPlan && (
         <div className="stack" style={{ gap: 12 }}>
-          {/* Primary PhonePe Instant Plan Activation */}
-          <div className="pg-gateway-box">
-            <div className="pg-gateway-head">
-              <span className="pg-brand-pill">💜 PhonePe Business Gateway</span>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span className={`pg-mode-pill ${modeClass}`}>{modeLabel}</span>
-                <button
-                  type="button"
-                  className="adm-act-red"
-                  onClick={() => {
-                    setErr("");
-                    setPgError("");
-                    setUtr("");
-                    setSelectedPlan(null);
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              padding: "10px 14px",
+              borderRadius: 12,
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+            }}
+          >
+            <div style={{ fontSize: "0.88rem", color: "#0f172a" }}>
+              Selected: <strong>{selectedPlan.name}</strong> —{" "}
+              <strong style={{ color: "#5f259f" }}>₹{selectedPlan.price}</strong>
             </div>
-
-            <div style={{ fontSize: "0.86rem", color: "#0f172a" }}>
-              <strong>
-                {selectedPlan.name} — ₹{selectedPlan.price}
-              </strong>{" "}
-              ({selectedPlan.discountPercent}% Off + 5 Bonus Trials)
-            </div>
-
-            <div className="pg-methods-row">
-              <span className="pg-method-chip">UPI</span>
-              <span className="pg-method-chip">PhonePe</span>
-              <span className="pg-method-chip">GPay / Paytm</span>
-              <span className="pg-method-chip">Cards / NetBanking</span>
-            </div>
-
             <button
               type="button"
-              className="pg-btn-phonepe"
-              disabled={pgBusy}
-              onClick={handlePhonePePlanPay}
+              className="adm-act-red"
+              onClick={() => {
+                setErr("");
+                setPgError("");
+                setUtr("");
+                setSelectedPlan(null);
+              }}
             >
-              {pgBusy
-                ? "⏳ PhonePe Checkout khul raha hai..."
-                : `⚡ PhonePe se ₹${selectedPlan.price} Pay & Instant Activate`}
+              Cancel
             </button>
-
-            <p className="muted" style={{ fontSize: "0.73rem" }}>
-              Online payment complete hote hi aapka plan automatically activate ho
-              jayega.
-            </p>
-            {pgError && <p className="error-text">{pgError}</p>}
           </div>
 
-          <div className="pg-divider">Ya Manual UPI QR + 12-Digit UTR</div>
-
-          <button
-            type="button"
-            className="pay-copy-btn"
-            onClick={() => setShowManualUpi((prev) => !prev)}
-          >
-            {showManualUpi
-              ? "▲ Manual UPI QR Chhupayein"
-              : "▼ Manual UPI QR + UTR se Pay Karein (Admin Approval)"}
-          </button>
-
-          {showManualUpi && (
-            <form className="pay-upi-box" onSubmit={handleSubmit}>
-              <div
-                style={{
-                  width: "100%",
-                  display: "flex",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 8,
-                }}
-              >
-                <div>
-                  <strong>
-                    Pay ₹{selectedPlan.price} for {selectedPlan.name}
-                  </strong>
-                  <div className="muted">UPI ID: {activeUpiId}</div>
+          {hasApiGateway && (
+            <>
+              <div className="pg-gateway-box">
+                <div className="pg-gateway-head">
+                  <span className="pg-brand-pill">💜 PhonePe Business Gateway</span>
+                  <span
+                    className={`pg-mode-pill ${
+                      pgGateway.mode === "production" ? "is-live" : "is-sandbox"
+                    }`}
+                  >
+                    {pgGateway.mode === "production"
+                      ? "🟢 Live Active"
+                      : "🟡 Sandbox Test"}
+                  </span>
                 </div>
                 <button
                   type="button"
-                  className="pay-copy-btn"
-                  onClick={onCopyUpi}
+                  className="pg-btn-phonepe"
+                  disabled={pgBusy}
+                  onClick={handlePhonePePlanPay}
                 >
-                  Copy UPI ID
+                  {pgBusy
+                    ? "⏳ PhonePe Checkout khul raha hai..."
+                    : `⚡ PhonePe se ₹${selectedPlan.price} Pay & Instant Activate`}
                 </button>
+                {pgError && <p className="error-text">{pgError}</p>}
               </div>
-
-              <div className="pay-qr-frame">
-                <QRCodeSVG
-                  value={buildUpiUrl(
-                    selectedPlan.price,
-                    `${selectedPlan.name} Plan`
-                  )}
-                  size={156}
-                  includeMargin
-                />
-              </div>
-
-              <a
-                href={buildUpiUrl(
-                  selectedPlan.price,
-                  `${selectedPlan.name} Plan`
-                )}
-                className="upi-link"
-              >
-                UPI App se Pay Karein (₹{selectedPlan.price})
-              </a>
-
-              <label style={{ width: "100%" }}>
-                12-Digit UTR / Ref Number
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={12}
-                  placeholder="12 digit UTR daalein"
-                  value={utr}
-                  onChange={(e) => setUtr(e.target.value.replace(/\D/g, ""))}
-                />
-              </label>
-
-              {err && <p className="error-text">{err}</p>}
-
-              <button type="submit" className="auth-submit-btn">
-                Submit UTR for Admin Approval
-              </button>
-            </form>
+              <div className="pg-divider">Ya Direct UPI QR / Copy UPI ID se Pay Karein</div>
+            </>
           )}
+
+          <UpiPaymentCard
+            amount={selectedPlan.price}
+            note={`${selectedPlan.name} Plan`}
+            shopName={shopName}
+            upiId={activeUpiId}
+            upiQrImage={upiQrImage}
+            onCopyUpi={onCopyUpi}
+          />
+
+          <form className="pay-upi-box" onSubmit={handleSubmit}>
+            <label style={{ width: "100%", textAlign: "left" }}>
+              Payment ke baad 12-Digit UTR / Ref Number Daalein
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={12}
+                placeholder="Example: 600212345678 (12 digits)"
+                value={utr}
+                onChange={(e) => {
+                  setErr("");
+                  setUtr(e.target.value.replace(/\D/g, "").slice(0, 12));
+                }}
+              />
+            </label>
+
+            {err && <p className="error-text">{err}</p>}
+
+            <button type="submit" className="auth-submit-btn">
+              ✅ Submit UTR for Plan Activation
+            </button>
+
+            <a
+              className="pay-copy-btn"
+              style={{
+                textDecoration: "none",
+                width: "100%",
+                textAlign: "center",
+                background: "#f0fdf4",
+                borderColor: "#86efac",
+                color: "#166534",
+                fontWeight: 800,
+              }}
+              href={`https://wa.me/${waNumber}?text=${encodeURIComponent(
+                `Maine ${selectedPlan.name} Plan ke liye ₹${selectedPlan.price} UPI se bheje hain.${
+                  utr ? ` UTR: ${utr}.` : ""
+                } Plan activate kijiye.`
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              💬 Screenshot WhatsApp Par Bhejein
+            </a>
+          </form>
         </div>
       )}
     </section>

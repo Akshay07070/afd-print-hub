@@ -10,6 +10,7 @@ import {
 import { saveOrderFile } from "./utils/orderFilesDb";
 import {
   deduplicateOrders,
+  fetchCloudShopSettings,
   isCloudEnabled,
   subscribeCloudPlanRequests,
   subscribeCloudPrintOrders,
@@ -17,6 +18,7 @@ import {
   updateCloudPlanStatus,
 } from "./utils/cloudBridge";
 import { hashSecret, isHashedSecret, verifySecret } from "./utils/security";
+import { isValidUpiId } from "./utils/upiHelpers";
 import {
   SUPPORTED_LANGS,
   getStoredLang,
@@ -484,12 +486,37 @@ export default function App() {
   );
 
   const activeUpiId = (settings.upiId || CONFIG.upiId).trim();
-  const buildUpiUrl = (amount, note) =>
-    `upi://pay?pa=${encodeURIComponent(activeUpiId)}&pn=${encodeURIComponent(
-      settings.shopName
-    )}&am=${Math.max(1, Number(amount) || 1).toFixed(
-      2
-    )}&cu=INR&tn=${encodeURIComponent(note)}`;
+
+  useEffect(() => {
+    let active = true;
+    fetchCloudShopSettings().then((cloud) => {
+      if (!active || !cloud) return;
+      setSettings((prev) => {
+        const nextUpi = isValidUpiId(cloud.upiId) ? cloud.upiId : prev.upiId;
+        const nextQr = cloud.upiQrImage || prev.upiQrImage || "";
+        const nextShop = cloud.shopName || prev.shopName;
+        const nextWa = cloud.whatsappPhone || prev.whatsappPhone || "";
+        if (
+          nextUpi === prev.upiId &&
+          nextQr === (prev.upiQrImage || "") &&
+          nextShop === prev.shopName &&
+          nextWa === (prev.whatsappPhone || "")
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          shopName: nextShop,
+          upiId: nextUpi,
+          upiQrImage: nextQr,
+          whatsappPhone: nextWa,
+        };
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleCopyUpi = () => {
     navigator.clipboard?.writeText(activeUpiId);
@@ -1195,19 +1222,12 @@ export default function App() {
       bwRate: effectiveBw,
       colorRate: effectiveColor,
     };
-    const buildQrPrintUpiUrl = (amount, note) =>
-      `upi://pay?pa=${encodeURIComponent(effectiveUpi)}&pn=${encodeURIComponent(
-        effectiveShop
-      )}&am=${Math.max(1, Number(amount) || 1).toFixed(
-        2
-      )}&cu=INR&tn=${encodeURIComponent(note)}`;
-
     return (
       <Suspense fallback={ROUTE_FALLBACK}>
         <QrPrintPage
           settings={qrSettings}
           activeUpiId={effectiveUpi}
-          buildUpiUrl={buildQrPrintUpiUrl}
+          upiQrImage={!paramUpi ? settings.upiQrImage || "" : ""}
           pgGateway={pgGateway}
           onAddQrOrder={(order) => {
             const fullOrder = {
@@ -1626,11 +1646,13 @@ export default function App() {
           <Suspense fallback={ROUTE_FALLBACK}>
             <WalletSection
               user={user}
+              shopName={settings.shopName}
               topupAmount={topupAmount}
               setTopupAmount={setTopupAmount}
               safeTopup={safeTopup}
               activeUpiId={activeUpiId}
-              buildUpiUrl={buildUpiUrl}
+              upiQrImage={settings.upiQrImage || ""}
+              whatsappPhone={settings.whatsappPhone || CONFIG.sponsored.contactPhone}
               walletUtr={walletUtr}
               setWalletUtr={setWalletUtr}
               walletLogs={walletLogs.filter((l) => l.phone === user.phone)}
@@ -1647,8 +1669,10 @@ export default function App() {
             <PremiumSection
               plans={plans}
               activePlan={user.activePlan}
+              shopName={settings.shopName}
               activeUpiId={activeUpiId}
-              buildUpiUrl={buildUpiUrl}
+              upiQrImage={settings.upiQrImage || ""}
+              whatsappPhone={settings.whatsappPhone || CONFIG.sponsored.contactPhone}
               onCopyUpi={handleCopyUpi}
               onSubmitPlanRequest={handleSubmitPlanRequest}
               pgGateway={pgGateway}
@@ -1858,9 +1882,10 @@ export default function App() {
             setPayUsing={setPayUsing}
             setModalErr={setModalErr}
             user={user}
+            shopName={settings.shopName}
             getPrice={getPrice}
             activeUpiId={activeUpiId}
-            buildUpiUrl={buildUpiUrl}
+            upiQrImage={settings.upiQrImage || ""}
             utrRef={utrRef}
             setUtrRef={setUtrRef}
             onCopyUpi={handleCopyUpi}

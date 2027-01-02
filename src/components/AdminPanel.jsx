@@ -2,6 +2,8 @@ import ExamUpdatesBoard from "./ExamUpdatesBoard";
 import { useEffect, useState } from "react";
 import { downloadCsv } from "../utils/csvExport";
 import { hashSecret, verifySecret } from "../utils/security";
+import { pushCloudShopSettings } from "../utils/cloudBridge";
+import { compressQrImageFile, isValidUpiId } from "../utils/upiHelpers";
 
 const ADMIN_TABS = [
   { id: "overview", label: "📊 Overview" },
@@ -527,9 +529,34 @@ export default function AdminPanel({
     setToast(`${target.name} (${clean}) permanently delete ho gaya.`);
   };
 
+  const handleUploadQrPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const compressed = await compressQrImageFile(file, 760);
+      setDraftSettings((p) => ({ ...p, upiQrImage: compressed }));
+      setToast("PhonePe / Business QR photo ready hai — ab 💾 Save Settings dabayein.");
+    } catch (err) {
+      setToast(err?.message || "QR photo upload nahi ho payi.");
+    }
+  };
+
   const handleSaveSettings = async (e) => {
     e.preventDefault();
-    setSettings({ ...draftSettings });
+    const cleanedDraft = {
+      ...draftSettings,
+      shopName: String(draftSettings?.shopName || "").trim() || "AFD Print Hub",
+      upiId: String(draftSettings?.upiId || "").trim(),
+      whatsappPhone: String(draftSettings?.whatsappPhone || "")
+        .replace(/\D/g, "")
+        .slice(-10),
+    };
+    setDraftSettings(cleanedDraft);
+    setSettings(cleanedDraft);
+
+    const cloudSynced = await pushCloudShopSettings(cleanedDraft).catch(() => false);
+
     const nextPin = newPinDraft.trim();
     if (nextPin) {
       if (nextPin.length < 4) {
@@ -540,10 +567,18 @@ export default function AdminPanel({
       localStorage.setItem(ADMIN_PIN_STORAGE_KEY, hashed);
       setAdminPin(hashed);
       setNewPinDraft("");
-      setToast("Shop settings aur naya Admin PIN securely save ho gaye.");
+      setToast(
+        cloudSynced
+          ? "Shop settings, UPI QR (Cloud Synced) aur naya Admin PIN save ho gaye."
+          : "Shop settings aur naya Admin PIN save ho gaye."
+      );
       return;
     }
-    setToast("Shop & License settings save ho gayi.");
+    setToast(
+      cloudSynced
+        ? "✅ UPI ID / Business QR & Shop settings sabhi devices par sync ho gayi!"
+        : "✅ Shop & Payment settings local save ho gayi."
+    );
   };
 
   const activeTitle =
@@ -1697,8 +1732,13 @@ export default function AdminPanel({
         {section === "settings" && (
           <form className="panel stack" onSubmit={handleSaveSettings}>
             <h3 className="adm-card-title" style={{ margin: 0 }}>
-              ⚙️ Shop &amp; License Settings
+              ⚙️ Shop, UPI Payment &amp; License Settings
             </h3>
+            <p className="muted" style={{ fontSize: "0.77rem", margin: 0 }}>
+              Yahan apna asli <strong>UPI ID</strong> aur{" "}
+              <strong>PhonePe / GPay / Paytm Business QR Photo</strong> save
+              karein — sabhi customers ke mobile par yahi QR aur UPI ID dikhega.
+            </p>
             <div className="two-col">
               <label>
                 Portal / Shop Name
@@ -1714,12 +1754,44 @@ export default function AdminPanel({
                 />
               </label>
               <label>
-                Default UPI ID
+                Default UPI ID (Asli UPI ID daalein — jaise 8007682488@ybl)
                 <input
                   type="text"
+                  placeholder="example: 8007682488@ybl ya yourname@okaxis"
                   value={draftSettings?.upiId || ""}
                   onChange={(e) =>
                     setDraftSettings((p) => ({ ...p, upiId: e.target.value }))
+                  }
+                />
+                <span
+                  style={{
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    color: isValidUpiId(draftSettings?.upiId)
+                      ? "#15803d"
+                      : "#b45309",
+                  }}
+                >
+                  {isValidUpiId(draftSettings?.upiId)
+                    ? "✅ Valid UPI ID ready hai"
+                    : "⚠️ Fake placeholder 'yourshop@upi' hata kar apni asli UPI ID daalein"}
+                </span>
+              </label>
+              <label>
+                WhatsApp Number (Payment screenshot receive karne ke liye)
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="10-digit WhatsApp number"
+                  value={draftSettings?.whatsappPhone || ""}
+                  onChange={(e) =>
+                    setDraftSettings((p) => ({
+                      ...p,
+                      whatsappPhone: e.target.value
+                        .replace(/\D/g, "")
+                        .slice(0, 10),
+                    }))
                   }
                 />
               </label>
@@ -1733,9 +1805,62 @@ export default function AdminPanel({
                 />
               </label>
             </div>
+
+            <div
+              className="pg-gateway-box"
+              style={{ gap: 10, background: "#f8fafc", borderColor: "#cbd5e1" }}
+            >
+              <div className="pg-gateway-head">
+                <strong style={{ fontSize: "0.86rem", color: "#03252e" }}>
+                  📸 PhonePe / GPay / Paytm Business QR Photo (Recommended)
+                </strong>
+                {draftSettings?.upiQrImage && (
+                  <button
+                    type="button"
+                    className="adm-act-red"
+                    onClick={() =>
+                      setDraftSettings((p) => ({ ...p, upiQrImage: "" }))
+                    }
+                  >
+                    Remove QR Photo
+                  </button>
+                )}
+              </div>
+              <p className="muted" style={{ fontSize: "0.75rem", margin: 0 }}>
+                Apna PhonePe Business / BharatPe / Paytm Merchant QR photo yahan
+                upload kar dein — ye scan hone par <strong>kabhi fail nahi hota</strong>{" "}
+                aur bina kisi API key ke 100% kaam karta hai.
+              </p>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleUploadQrPhoto}
+              />
+              {draftSettings?.upiQrImage && (
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <img
+                    src={draftSettings.upiQrImage}
+                    alt="Uploaded Business QR preview"
+                    style={{
+                      width: 120,
+                      height: 120,
+                      objectFit: "contain",
+                      background: "#ffffff",
+                      border: "1.5px solid #99f6e4",
+                      borderRadius: 10,
+                      padding: 4,
+                    }}
+                  />
+                  <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "#0f766e" }}>
+                    ✅ Official Business QR Preview Ready! Neeche &quot;💾 Save Settings&quot; dabayein.
+                  </span>
+                </div>
+              )}
+            </div>
+
             <div>
               <button type="submit" className="btn-dark">
-                💾 Save Settings
+                💾 Save Settings (Sync to All Devices)
               </button>
             </div>
           </form>

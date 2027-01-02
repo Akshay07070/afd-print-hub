@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PDFDocument } from "pdf-lib";
-import { QRCodeSVG } from "qrcode.react";
+import UpiPaymentCard from "./UpiPaymentCard";
 import {
   deleteOrderFile,
   getOrderFile,
@@ -39,7 +39,7 @@ const STATUS_BADGE = {
 export default function QrPrintPage({
   settings,
   activeUpiId,
-  buildUpiUrl,
+  upiQrImage = "",
   pgGateway = { configured: false, mode: "sandbox" },
   onAddQrOrder,
 }) {
@@ -134,13 +134,7 @@ export default function QrPrintPage({
           colorRate,
         });
 
-  const upiUrl =
-    typeof buildUpiUrl === "function"
-      ? buildUpiUrl(
-          totalAmount,
-          `${settings?.shopName || "Print"} (${fileCount} file)`
-        )
-      : `upi://pay?pa=${encodeURIComponent(activeUpiId || "")}&am=${totalAmount}`;
+  const hasApiGateway = Boolean(pgGateway?.configured);
 
   const handlePickFiles = (e) => {
     const incoming = Array.from(e.target.files || []);
@@ -1002,25 +996,27 @@ export default function QrPrintPage({
             >
               PAYMENT METHOD (TOTAL: ₹{totalAmount})
             </span>
-            <div className="qrp-three">
-              <button
-                type="button"
-                className={
-                  payMethod === "phonepe" ? "sdesk-step active" : "pay-copy-btn"
-                }
-                onClick={() => {
-                  setError("");
-                  setPayMethod("phonepe");
-                }}
-                style={{
-                  borderRadius: 10,
-                  background: payMethod === "phonepe" ? "#5f259f" : undefined,
-                  borderColor: payMethod === "phonepe" ? "#5f259f" : undefined,
-                  color: payMethod === "phonepe" ? "#ffffff" : undefined,
-                }}
-              >
-                ⚡ PhonePe Online
-              </button>
+            <div className={hasApiGateway ? "qrp-three" : "qrp-two"}>
+              {hasApiGateway && (
+                <button
+                  type="button"
+                  className={
+                    payMethod === "phonepe" ? "sdesk-step active" : "pay-copy-btn"
+                  }
+                  onClick={() => {
+                    setError("");
+                    setPayMethod("phonepe");
+                  }}
+                  style={{
+                    borderRadius: 10,
+                    background: payMethod === "phonepe" ? "#5f259f" : undefined,
+                    borderColor: payMethod === "phonepe" ? "#5f259f" : undefined,
+                    color: payMethod === "phonepe" ? "#ffffff" : undefined,
+                  }}
+                >
+                  ⚡ PhonePe Instant
+                </button>
+              )}
               <button
                 type="button"
                 className={
@@ -1043,31 +1039,30 @@ export default function QrPrintPage({
                   setError("");
                   setPayMethod("upi");
                 }}
-                style={{ borderRadius: 10 }}
+                style={{
+                  borderRadius: 10,
+                  background: payMethod === "upi" ? "#5f259f" : undefined,
+                  borderColor: payMethod === "upi" ? "#5f259f" : undefined,
+                  color: payMethod === "upi" ? "#ffffff" : undefined,
+                }}
               >
-                📱 Manual UPI
+                📱 PhonePe / UPI QR
               </button>
             </div>
           </div>
 
-          {payMethod === "phonepe" && (
+          {hasApiGateway && payMethod === "phonepe" && (
             <div className="pg-gateway-box">
               <div className="pg-gateway-head">
                 <span className="pg-brand-pill">💜 PhonePe Business Gateway</span>
                 <span
                   className={`pg-mode-pill ${
-                    pgGateway?.configured
-                      ? pgGateway.mode === "production"
-                        ? "is-live"
-                        : "is-sandbox"
-                      : "is-setup"
+                    pgGateway.mode === "production" ? "is-live" : "is-sandbox"
                   }`}
                 >
-                  {pgGateway?.configured
-                    ? pgGateway.mode === "production"
-                      ? "🟢 Live Active"
-                      : "🟡 Sandbox Test"
-                    : "⚙️ Keys Pending"}
+                  {pgGateway.mode === "production"
+                    ? "🟢 Live Active"
+                    : "🟡 Sandbox Test"}
                 </span>
               </div>
               <div className="pg-methods-row">
@@ -1085,19 +1080,17 @@ export default function QrPrintPage({
           )}
 
           {payMethod === "upi" && (
-            <div className="pay-upi-box">
-              <div className="pay-qr-frame">
-                <QRCodeSVG value={upiUrl} size={140} includeMargin />
-              </div>
-              <a
-                href={upiUrl}
-                className="pay-copy-btn"
-                style={{ textDecoration: "none", textAlign: "center" }}
-              >
-                UPI App se Pay Karein (₹{totalAmount})
-              </a>
+            <div className="stack" style={{ gap: 10 }}>
+              <UpiPaymentCard
+                amount={totalAmount}
+                note={`${settings?.shopName || "Print"} ${fileCount} file`}
+                shopName={settings?.shopName || "AFD Print Hub"}
+                upiId={activeUpiId}
+                upiQrImage={upiQrImage}
+                compact
+              />
               <label>
-                12-Digit UTR / Ref Number
+                Payment ke baad 12-Digit UTR / Ref Number Daalein
                 <input
                   type="text"
                   inputMode="numeric"
@@ -1120,18 +1113,20 @@ export default function QrPrintPage({
           <button
             type="submit"
             className={
-              payMethod === "phonepe" ? "pg-btn-phonepe" : "auth-submit-btn"
+              hasApiGateway && payMethod === "phonepe"
+                ? "pg-btn-phonepe"
+                : "auth-submit-btn"
             }
             disabled={submitting}
           >
             {submitting
-              ? payMethod === "phonepe"
+              ? hasApiGateway && payMethod === "phonepe"
                 ? "⏳ PhonePe Checkout khul raha hai..."
                 : "Sending to Counter..."
-              : payMethod === "phonepe"
+              : hasApiGateway && payMethod === "phonepe"
                 ? `⚡ PhonePe se ₹${totalAmount} Pay & Print Bhejein`
                 : payMethod === "upi"
-                  ? `Send Print & Verify ₹${totalAmount}`
+                  ? `✅ Send Print & Confirm ₹${totalAmount}`
                   : `Send Print & Pay ₹${totalAmount} at Counter`}
           </button>
         </form>

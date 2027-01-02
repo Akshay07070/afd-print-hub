@@ -14,6 +14,7 @@ const ALLOWED_ROOTS = new Set([
   "exam_updates",
   "exam_sync_meta",
   "payment_orders",
+  "shop_settings",
   "users",
 ]);
 

@@ -1,6 +1,6 @@
-import { QRCodeSVG } from "qrcode.react";
 import { getFileInputMeta } from "../utils/toolProcessor";
 import InteractiveCropper from "./InteractiveCropper";
+import UpiPaymentCard from "./UpiPaymentCard";
 
 export default function ToolWorkbenchModal({
   activeTool,
@@ -28,9 +28,10 @@ export default function ToolWorkbenchModal({
   setPayUsing,
   setModalErr,
   user,
+  shopName = "AFD Print Hub",
   getPrice,
   activeUpiId,
-  buildUpiUrl,
+  upiQrImage = "",
   utrRef,
   setUtrRef,
   onCopyUpi,
@@ -41,7 +42,6 @@ export default function ToolWorkbenchModal({
   if (!activeTool) return null;
   const fileMeta = getFileInputMeta(activeTool.id, panMode);
   const finalPrice = getPrice(activeTool.price);
-  const toolUpiUrl = buildUpiUrl(finalPrice, activeTool.title);
   const isPassport =
     activeTool.id === "passport" || activeTool.id === "passport6";
 
@@ -342,22 +342,16 @@ export default function ToolWorkbenchModal({
         </label>
 
         {payUsing === "upi" && (
-          <div className="pay-upi-box mt-8">
-            <div className="pay-upi-head">
-              <strong>Scan &amp; Pay ₹{finalPrice}</strong>
-              <button type="button" className="pay-copy-btn" onClick={onCopyUpi}>
-                Copy UPI ID
-              </button>
-            </div>
-            <p className="muted">
-              UPI ID: <strong>{activeUpiId}</strong>
-            </p>
-            <div className="pay-qr-frame">
-              <QRCodeSVG value={toolUpiUrl} size={170} includeMargin />
-            </div>
-            <a className="upi-link" href={toolUpiUrl}>
-              UPI App Open Karein (₹{finalPrice})
-            </a>
+          <div className="stack mt-8" style={{ gap: 10 }}>
+            <UpiPaymentCard
+              amount={finalPrice}
+              note={activeTool.title}
+              shopName={shopName}
+              upiId={activeUpiId}
+              upiQrImage={upiQrImage}
+              onCopyUpi={onCopyUpi}
+              compact
+            />
             <input
               type="text"
               inputMode="numeric"
