@@ -143,9 +143,7 @@ export default function App() {
   const [activeExamPostId, setActiveExamPostId] = useState(() =>
     parseBhartiHashPostId(window.location.hash)
   );
-  const [category, setCategory] = useState(() =>
-    parseBhartiHashPostId(window.location.hash) ? "exam" : "all"
-  );
+  const [category, setCategory] = useState("home");
   const [search, setSearch] = useState("");
   const [user, setUser] = useState(() => ({
     ...CONFIG.defaultUser,
@@ -237,6 +235,9 @@ export default function App() {
   const goToTab = (nextTab) => {
     setMenuOpen(false);
     setActiveExamPostId("");
+    if (nextTab === "tools" || nextTab === "home") {
+      setCategory("home");
+    }
     setTab((prev) => {
       if (prev === nextTab && !window.history.state?.afdExamPostId) return prev;
       window.history.pushState(
@@ -253,7 +254,7 @@ export default function App() {
       const cleanId = String(postId || "").trim();
       if (!cleanId) return;
       setMenuOpen(false);
-      setCategory((prev) => (prev === "all" || prev === "exam" ? prev : "exam"));
+      setCategory("home");
       setActiveExamPostId(cleanId);
       const baseTab = tab === "tools" ? "tools" : "home";
       window.history.pushState(
@@ -304,7 +305,7 @@ export default function App() {
           : parseBhartiHashPostId(window.location.hash);
       setActiveExamPostId(nextPostId);
       if (nextPostId) {
-        setCategory((prev) => (prev === "all" || prev === "exam" ? prev : "exam"));
+        setCategory("home");
       }
       if (state && validTabs.includes(state.afdTab)) {
         setTab(state.afdTab);
@@ -1008,7 +1009,8 @@ export default function App() {
   const enabledToolsCount = tools.filter((t) => t.enabled !== false).length;
   const filteredTools = tools.filter((t) => {
     if (t.enabled === false) return false;
-    const catMatch = category === "all" || t.category === category;
+    const catMatch =
+      category === "all" || category === "home" || t.category === category;
     const q = search.trim().toLowerCase();
     return (
       catMatch &&

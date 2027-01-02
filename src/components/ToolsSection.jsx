@@ -1,10 +1,10 @@
 import ExamUpdatesBoard from "./ExamUpdatesBoard";
 
 const CATEGORIES = [
-  { id: "all", label: "Home" },
+  { id: "home", label: "Home" },
   { id: "photo", label: "Photo & ID" },
   { id: "pdf", label: "PDF Tools" },
-  { id: "exam", label: "Exam & Form" },
+  { id: "all", label: "Utility Tools" },
 ];
 
 const isFormIdEditorTool = (tool) =>
@@ -23,14 +23,12 @@ export default function ToolsSection({
   onOpenExamPost,
   onCloseExamPost,
 }) {
-  const showExamBoard = category === "all" || category === "exam";
+  const showExamBoard = category === "home";
   const isExamPostPage = showExamBoard && Boolean(activeExamPostId);
   const q = String(search || "").trim().toLowerCase();
 
   let displayTools = filteredTools;
-  if (category === "exam") {
-    displayTools = filteredTools.filter((t) => !isFormIdEditorTool(t));
-  } else if (category === "pdf") {
+  if (category === "pdf") {
     let sourceList = filteredTools;
     if (!sourceList.some(isFormIdEditorTool)) {
       try {
@@ -60,12 +58,11 @@ export default function ToolsSection({
   }
 
   const shouldShowToolsGrid =
-    !isExamPostPage && (category !== "exam" || displayTools.length > 0);
-  const examFirstOnHome = showExamBoard && !q;
+    !isExamPostPage && (category !== "home" || Boolean(q));
 
   const toolsGridBlock = shouldShowToolsGrid ? (
     <div className="stack" style={{ gap: 10 }}>
-      {examFirstOnHome && category === "all" && (
+      {category === "all" && (
         <div
           style={{
             display: "flex",
@@ -226,17 +223,8 @@ export default function ToolsSection({
         </section>
       )}
 
-      {examFirstOnHome ? (
-        <>
-          {examBoardBlock}
-          {toolsGridBlock}
-        </>
-      ) : (
-        <>
-          {toolsGridBlock}
-          {examBoardBlock}
-        </>
-      )}
+      {toolsGridBlock}
+      {examBoardBlock}
     </div>
   );
 }
