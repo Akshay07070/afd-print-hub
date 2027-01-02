@@ -13,6 +13,7 @@ const ALLOWED_ROOTS = new Set([
   "plan_requests",
   "exam_updates",
   "exam_sync_meta",
+  "payment_orders",
   "users",
 ]);
 

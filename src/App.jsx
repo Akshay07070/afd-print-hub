@@ -24,6 +24,18 @@ import {
   t as tr,
 } from "./utils/i18n";
 import { parseBhartiHashPostId } from "./utils/examHelpers";
+import {
+  clearPendingCheckout,
+  clearPhonePeReturnParams,
+  fetchPhonePeGatewayStatus,
+  hasProcessedPaymentOrder,
+  initiatePhonePeCheckout,
+  loadPendingCheckout,
+  markPaymentOrderProcessed,
+  readPhonePeReturnParams,
+  savePendingCheckout,
+  verifyPhonePeOrder,
+} from "./utils/phonepeClient";
 import CustomerAuth from "./components/CustomerAuth";
 import ToolsSection from "./components/ToolsSection";
 import "./App.css";
@@ -204,6 +216,13 @@ export default function App() {
   }));
   const [toast, setToast] = useState("");
   const [topupAmount, setTopupAmount] = useState(100);
+  const [pgGateway, setPgGateway] = useState({
+    configured: false,
+    mode: "sandbox",
+    provider: "PhonePe PG v2",
+  });
+  const [pgBanner, setPgBanner] = useState(null);
+  const pgReturnCheckedRef = useRef(false);
 
   const [activeTool, setActiveTool] = useState(null);
   const [files, setFiles] = useState([]);
@@ -899,6 +918,249 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    let active = true;
+    fetchPhonePeGatewayStatus().then((info) => {
+      if (active) setPgGateway(info);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const verifyPhonePeReturn = useCallback(
+    async (orderId, fallbackPurpose = "") => {
+      if (!orderId) return;
+      if (hasProcessedPaymentOrder(orderId)) {
+        clearPhonePeReturnParams();
+        clearPendingCheckout();
+        setPgBanner({
+          kind: "success",
+          text: `✅ Payment (${orderId}) pehle hi verify aur account me credit ho chuki hai.`,
+          orderId,
+          purpose: fallbackPurpose,
+        });
+        return;
+      }
+
+      setPgBanner({
+        kind: "pending",
+        text: `⏳ PhonePe Payment (${orderId}) verify ho rahi hai...`,
+        orderId,
+        purpose: fallbackPurpose,
+      });
+
+      try {
+        const res = await verifyPhonePeOrder(orderId);
+        const pending = loadPendingCheckout();
+        const purpose = String(
+          res.metaInfo?.udf1 || pending?.purpose || fallbackPurpose || "wallet"
+        )
+          .trim()
+          .toLowerCase();
+
+        if (res.completed) {
+          markPaymentOrderProcessed(orderId);
+          clearPendingCheckout();
+          clearPhonePeReturnParams();
+
+          const verifiedAmt = Number(res.amountRupees) || Number(pending?.amount) || 0;
+          const now = new Date().toLocaleTimeString("en-IN");
+          const refText = res.utr || res.transactionId || orderId;
+
+          if (purpose === "premium") {
+            const targetPlanId = String(
+              res.metaInfo?.udf3 || pending?.planId || ""
+            ).trim();
+            const matchedPlan =
+              plans.find((p) => p.id === targetPlanId) ||
+              plans.find((p) => Number(p.price) === verifiedAmt) ||
+              pending?.planSnapshot ||
+              null;
+            const nextPlan = {
+              name:
+                matchedPlan?.name ||
+                res.metaInfo?.udf4 ||
+                `Premium Plan (₹${verifiedAmt})`,
+              discountPercent: Number(matchedPlan?.discountPercent) || 20,
+            };
+
+            setPlanRequests((prev) => [
+              {
+                id: orderId,
+                userName: user.name || "Customer",
+                phone: user.phone,
+                planId: matchedPlan?.id || targetPlanId || "phonepe",
+                planName: nextPlan.name,
+                price: verifiedAmt,
+                discountPercent: nextPlan.discountPercent,
+                utr: refText,
+                status: "Approved",
+                time: now,
+                paymentGateway: "PhonePe PG",
+              },
+              ...prev,
+            ]);
+            setManagedUsers((prev) =>
+              prev.map((u) =>
+                u.phone === user.phone
+                  ? { ...u, trialsMax: (Number(u.trialsMax) || 2) + 5, activePlan: nextPlan }
+                  : u
+              )
+            );
+            setUser((prev) => {
+              const updated = {
+                ...prev,
+                trialsLeft: (Number(prev.trialsLeft) || 0) + 5,
+                activePlan: nextPlan,
+              };
+              syncMemberToCloud(updated);
+              return updated;
+            });
+            setTab("premium");
+            setPgBanner({
+              kind: "success",
+              text: `🎉 PhonePe Payment Verified! ${nextPlan.name} instantly activate ho gaya (+5 Bonus Trials • Ref: ${refText}).`,
+              orderId,
+              purpose,
+            });
+            setToast(`${nextPlan.name} PhonePe se activate ho gaya!`);
+            return;
+          }
+
+          // Default: Instant Wallet Credit
+          setManagedUsers((prev) =>
+            prev.map((u) =>
+              u.phone === user.phone
+                ? { ...u, wallet: (Number(u.wallet) || 0) + verifiedAmt }
+                : u
+            )
+          );
+          setUser((prev) => {
+            const updated = {
+              ...prev,
+              wallet: (Number(prev.wallet) || 0) + verifiedAmt,
+            };
+            syncMemberToCloud(updated);
+            return updated;
+          });
+          setWalletLogs((prev) => [
+            {
+              id: orderId,
+              phone: user.phone,
+              text: `PhonePe Instant Credit (+₹${verifiedAmt} • Ref: ${refText})`,
+              status: "Verified",
+              time: now,
+            },
+            ...prev,
+          ]);
+          setTab("wallet");
+          setPgBanner({
+            kind: "success",
+            text: `✅ PhonePe Payment Verified! ₹${verifiedAmt} aapke wallet me instantly credit ho gaya (Ref: ${refText}).`,
+            orderId,
+            purpose: "wallet",
+          });
+          setToast(`₹${verifiedAmt} PhonePe se wallet me credit ho gaya!`);
+          return;
+        }
+
+        if (res.failed) {
+          clearPendingCheckout();
+          clearPhonePeReturnParams();
+          setPgBanner({
+            kind: "error",
+            text: `❌ PhonePe payment fail ya cancel ho gayi${
+              res.errorCode ? ` (${res.errorCode})` : ""
+            }. Koi amount nahi kata ya refund ho jayega — dobara try karein.`,
+            orderId,
+            purpose,
+          });
+          return;
+        }
+
+        setPgBanner({
+          kind: "pending",
+          text: `⏳ Payment abhi PENDING hai (${orderId}). Agar bank se paise kat gaye hain to 5 second baad "Dobara Check Karein" dabayein.`,
+          orderId,
+          purpose,
+        });
+      } catch (err) {
+        setPgBanner({
+          kind: "error",
+          text:
+            err?.message ||
+            `Payment (${orderId}) verify karne me problem aayi. Dobara check karein.`,
+          orderId,
+          purpose: fallbackPurpose,
+        });
+      }
+    },
+    [plans, user.name, user.phone]
+  );
+
+  useEffect(() => {
+    if (isAdmin || isQrPrint || isDisplay || !isCustomerLoggedIn) return;
+    if (pgReturnCheckedRef.current) return;
+    const { orderId, purpose } = readPhonePeReturnParams();
+    if (!orderId) return;
+    pgReturnCheckedRef.current = true;
+    const timer = setTimeout(() => {
+      verifyPhonePeReturn(orderId, purpose);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [isAdmin, isQrPrint, isDisplay, isCustomerLoggedIn, verifyPhonePeReturn]);
+
+  const handleWalletPhonePePay = async (amount) => {
+    const cleanAmt = Math.max(10, Number(amount) || 10);
+    const redirectUrl = `${window.location.origin}/#wallet`;
+    savePendingCheckout({
+      purpose: "wallet",
+      amount: cleanAmt,
+      phone: user.phone,
+      createdAt: Date.now(),
+    });
+    const res = await initiatePhonePeCheckout({
+      amount: cleanAmt,
+      purpose: "wallet",
+      phone: user.phone,
+      itemId: "wallet_topup",
+      itemLabel: `Wallet Topup ₹${cleanAmt}`,
+      redirectUrl,
+      message: `${settings.shopName || "AFD Print Hub"} Wallet Topup ₹${cleanAmt}`,
+    });
+    window.location.assign(res.redirectUrl);
+  };
+
+  const handlePlanPhonePePay = async (plan) => {
+    if (!plan) return;
+    const cleanAmt = Math.max(10, Number(plan.price) || 99);
+    const redirectUrl = `${window.location.origin}/#premium`;
+    savePendingCheckout({
+      purpose: "premium",
+      amount: cleanAmt,
+      phone: user.phone,
+      planId: plan.id,
+      planSnapshot: {
+        id: plan.id,
+        name: plan.name,
+        price: cleanAmt,
+        discountPercent: plan.discountPercent,
+      },
+      createdAt: Date.now(),
+    });
+    const res = await initiatePhonePeCheckout({
+      amount: cleanAmt,
+      purpose: "premium",
+      phone: user.phone,
+      itemId: plan.id,
+      itemLabel: plan.name,
+      redirectUrl,
+      message: `${settings.shopName || "AFD Print Hub"} - ${plan.name}`,
+    });
+    window.location.assign(res.redirectUrl);
+  };
+
   if (isDisplay) {
     return (
       <Suspense fallback={ROUTE_FALLBACK}>
@@ -946,6 +1208,7 @@ export default function App() {
           settings={qrSettings}
           activeUpiId={effectiveUpi}
           buildUpiUrl={buildQrPrintUpiUrl}
+          pgGateway={pgGateway}
           onAddQrOrder={(order) => {
             const fullOrder = {
               ...order,
@@ -1191,6 +1454,32 @@ export default function App() {
           </div>
         )}
 
+        {pgBanner && (
+          <div className={`pg-status-banner is-${pgBanner.kind || "pending"}`}>
+            <span>{pgBanner.text}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {pgBanner.kind !== "success" && pgBanner.orderId && (
+                <button
+                  type="button"
+                  className="pay-copy-btn"
+                  onClick={() =>
+                    verifyPhonePeReturn(pgBanner.orderId, pgBanner.purpose)
+                  }
+                >
+                  🔄 Dobara Check Karein
+                </button>
+              )}
+              <button
+                type="button"
+                className="pay-copy-btn"
+                onClick={() => setPgBanner(null)}
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
+
         {isToolsView && !activeExamPostId && (
           <section
             style={{
@@ -1347,6 +1636,8 @@ export default function App() {
               walletLogs={walletLogs.filter((l) => l.phone === user.phone)}
               onSubmitTopupRequest={handleSubmitTopupRequest}
               onCopyUpi={handleCopyUpi}
+              pgGateway={pgGateway}
+              onPayWithPhonePe={handleWalletPhonePePay}
             />
           </Suspense>
         )}
@@ -1360,6 +1651,8 @@ export default function App() {
               buildUpiUrl={buildUpiUrl}
               onCopyUpi={handleCopyUpi}
               onSubmitPlanRequest={handleSubmitPlanRequest}
+              pgGateway={pgGateway}
+              onPayPlanWithPhonePe={handlePlanPhonePePay}
             />
           </Suspense>
         )}

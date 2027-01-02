@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PDFDocument } from "pdf-lib";
 import { QRCodeSVG } from "qrcode.react";
-import { saveOrderFile } from "../utils/orderFilesDb";
+import {
+  deleteOrderFile,
+  getOrderFile,
+  saveOrderFile,
+} from "../utils/orderFilesDb";
 import {
   fetchCloudOrderStatus,
   pushCloudPrintOrder,
@@ -12,6 +16,17 @@ import {
   calculateFilePrintAmount,
   parsePageRange,
 } from "../utils/billing";
+import {
+  clearPendingCheckout,
+  clearPhonePeReturnParams,
+  hasProcessedPaymentOrder,
+  initiatePhonePeCheckout,
+  loadPendingCheckout,
+  markPaymentOrderProcessed,
+  readPhonePeReturnParams,
+  savePendingCheckout,
+  verifyPhonePeOrder,
+} from "../utils/phonepeClient";
 
 const makeFileKey = (f) => `${f.name}-${f.size}-${f.lastModified}`;
 
@@ -25,9 +40,11 @@ export default function QrPrintPage({
   settings,
   activeUpiId,
   buildUpiUrl,
+  pgGateway = { configured: false, mode: "sandbox" },
   onAddQrOrder,
 }) {
   const fileInputRef = useRef(null);
+  const pgReturnCheckedRef = useRef(false);
 
   const initialTrackParams = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -51,6 +68,7 @@ export default function QrPrintPage({
   const [utr, setUtr] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [pgStatusBanner, setPgStatusBanner] = useState(null);
   const [sentBatch, setSentBatch] = useState(() =>
     initialTrackParams.trackId
       ? {
@@ -207,6 +225,138 @@ export default function QrPrintPage({
     };
   }, [sentBatch]);
 
+  const verifyQrPhonePeReturn = useCallback(
+    async (pgOrderId) => {
+      if (!pgOrderId) return;
+      setPgStatusBanner({
+        kind: "pending",
+        text: `⏳ PhonePe Payment (${pgOrderId}) verify ho rahi hai...`,
+        orderId: pgOrderId,
+      });
+
+      try {
+        const res = await verifyPhonePeOrder(pgOrderId);
+        if (res.completed) {
+          if (hasProcessedPaymentOrder(pgOrderId)) {
+            clearPhonePeReturnParams();
+            clearPendingCheckout();
+            setPgStatusBanner({
+              kind: "success",
+              text: `✅ PhonePe payment (${pgOrderId}) pehle hi verify ho chuki hai.`,
+              orderId: pgOrderId,
+            });
+            return;
+          }
+
+          const pending = loadPendingCheckout();
+          const refText = res.utr || res.transactionId || pgOrderId;
+
+          if (
+            pending &&
+            pending.purpose === "qrprint" &&
+            Array.isArray(pending.files) &&
+            pending.files.length > 0
+          ) {
+            const createdTokens = [];
+            for (const f of pending.files) {
+              const blob = await getOrderFile(f.tempKey);
+              if (!blob) continue;
+              const restoredFile = new File([blob], f.fileName, {
+                type: f.fileType || blob.type || "application/octet-stream",
+              });
+              const orderObj = {
+                ...f.orderMeta,
+                paymentLabel: `PhonePe Paid ₹${f.amount} (Ref: ${refText})`,
+                paymentVerified: true,
+                paymentGateway: "PhonePe PG",
+                pgOrderId,
+                utr: refText,
+                time: new Date().toLocaleTimeString("en-IN"),
+              };
+              await saveOrderFile(orderObj.id, restoredFile).catch(() => {});
+              await pushCloudPrintOrder(orderObj, restoredFile);
+              if (typeof onAddQrOrder === "function") {
+                onAddQrOrder(orderObj, restoredFile);
+              }
+              deleteOrderFile(f.tempKey).catch(() => {});
+              createdTokens.push({
+                orderId: orderObj.id,
+                tokenNo: orderObj.tokenNo,
+                fileName: orderObj.fileName,
+                status: "Pending",
+              });
+            }
+
+            markPaymentOrderProcessed(pgOrderId);
+            clearPendingCheckout();
+            clearPhonePeReturnParams();
+            setPgStatusBanner(null);
+
+            if (createdTokens.length > 0) {
+              setSentBatch({
+                tokens: createdTokens,
+                ownerPhone: pending.ownerPhone || "default",
+                totalAmount: res.amountRupees || pending.totalAmount || 0,
+                payMethod: "phonepe",
+                pgRef: refText,
+              });
+              return;
+            }
+          }
+
+          markPaymentOrderProcessed(pgOrderId);
+          clearPendingCheckout();
+          clearPhonePeReturnParams();
+          setPgStatusBanner({
+            kind: "success",
+            text: `✅ PhonePe payment ₹${res.amountRupees} verify ho gayi (Ref: ${refText}). Kripya counter par ye Ref dikhayein.`,
+            orderId: pgOrderId,
+          });
+          return;
+        }
+
+        if (res.failed) {
+          clearPendingCheckout();
+          clearPhonePeReturnParams();
+          setPgStatusBanner({
+            kind: "error",
+            text: `❌ PhonePe payment fail ya cancel hui${
+              res.errorCode ? ` (${res.errorCode})` : ""
+            }. Aap dobara try ya Cash / Manual UPI choose kar sakte hain.`,
+            orderId: pgOrderId,
+          });
+          return;
+        }
+
+        setPgStatusBanner({
+          kind: "pending",
+          text: `⏳ PhonePe payment abhi PENDING hai (${pgOrderId}). 5 second baad "Dobara Check Karein" dabayein.`,
+          orderId: pgOrderId,
+        });
+      } catch (err) {
+        setPgStatusBanner({
+          kind: "error",
+          text:
+            err?.message ||
+            `Payment (${pgOrderId}) verify karne me problem aayi. Dobara check karein.`,
+          orderId: pgOrderId,
+        });
+      }
+    },
+    [onAddQrOrder]
+  );
+
+  useEffect(() => {
+    if (pgReturnCheckedRef.current) return;
+    const { orderId } = readPhonePeReturnParams();
+    if (!orderId) return;
+    pgReturnCheckedRef.current = true;
+    const timer = setTimeout(() => {
+      verifyQrPhonePeReturn(orderId);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [verifyQrPhonePeReturn]);
+
   const handleRemoveFile = (key) => {
     setSelectedFiles((prev) => prev.filter((f) => makeFileKey(f) !== key));
     setFilePagesMap((prev) => {
@@ -255,6 +405,84 @@ export default function QrPrintPage({
         selectedFiles.length === 1 && pageRange.trim()
           ? ` • p.${pageRange.trim()}`
           : "";
+
+      // PhonePe Business Payment Gateway redirect flow (files staged safely in IndexedDB)
+      if (payMethod === "phonepe") {
+        const stagedFiles = [];
+        for (let i = 0; i < selectedFiles.length; i += 1) {
+          const rawFile = selectedFiles[i];
+          const orderId = `QR-${batchStamp}-${i + 1}`;
+          const tokenNo = `Q-${String((baseTokenNum + i) % 1000).padStart(
+            3,
+            "0"
+          )}`;
+          const isPdf =
+            rawFile.type === "application/pdf" ||
+            rawFile.name.toLowerCase().endsWith(".pdf");
+          const detail = perFileDetails[i] || {
+            pages: 1,
+            amount: colorMode === "color" ? colorRate : bwRate,
+          };
+          const tempKey = `pg-stage-${batchStamp}-${i + 1}`;
+          await saveOrderFile(tempKey, rawFile);
+          stagedFiles.push({
+            tempKey,
+            fileName: rawFile.name,
+            fileType: rawFile.type || (isPdf ? "application/pdf" : "image/jpeg"),
+            amount: detail.amount,
+            orderMeta: {
+              id: orderId,
+              tokenNo,
+              ownerPhone: ownerPhone || "default",
+              shopName,
+              fileName: rawFile.name,
+              isPdf,
+              toolTitle: `${colorMode === "color" ? "Color" : "B&W"} • ${
+                sideMode === "double" ? "Double" : "Single"
+              } • ${paperSize} ${
+                orientation === "landscape" ? "Landscape" : "Portrait"
+              }${rangeNote}`,
+              paperSize,
+              orientation,
+              pageRange: selectedFiles.length === 1 ? pageRange.trim() : "",
+              customerName: "Walk-in",
+              customerPhone: "Counter",
+              orderType: "QR Print",
+              pages: detail.pages,
+              copies: safeCopies,
+              totalAmount: detail.amount,
+              status: "Pending",
+              createdAt: batchStamp + i,
+            },
+          });
+        }
+
+        savePendingCheckout({
+          purpose: "qrprint",
+          ownerPhone: ownerPhone || "default",
+          shopName,
+          totalAmount,
+          files: stagedFiles,
+          createdAt: batchStamp,
+        });
+
+        const returnUrlObj = new URL(window.location.href);
+        returnUrlObj.searchParams.delete("pg_order");
+        returnUrlObj.searchParams.delete("pg_purpose");
+
+        const pgRes = await initiatePhonePeCheckout({
+          amount: totalAmount,
+          purpose: "qrprint",
+          phone: ownerPhone || "",
+          itemId: `QRBATCH-${batchStamp}`,
+          itemLabel: `${shopName} Print (${selectedFiles.length} file)`,
+          redirectUrl: returnUrlObj.toString(),
+          message: `${shopName} QR Print ₹${totalAmount}`,
+        });
+
+        window.location.assign(pgRes.redirectUrl);
+        return;
+      }
 
       const createdTokens = await Promise.all(
         selectedFiles.map(async (rawFile, i) => {
@@ -351,14 +579,21 @@ export default function QrPrintPage({
           <div className="auth-badge" style={{ margin: "0 auto" }}>
             {sentBatch.isDirectTrack
               ? "📡 LIVE ORDER TRACKING"
-              : "✅ PRINT ORDER SENT"}
+              : sentBatch.payMethod === "phonepe"
+                ? "✅ PHONEPE PAID & ORDER SENT"
+                : "✅ PRINT ORDER SENT"}
           </div>
           <h2>{settings?.shopName || "Print Desk"}</h2>
           {!sentBatch.isDirectTrack && (
             <p className="muted">
               {sentBatch.tokens.length} file(s) counter queue me bhej di gayi
               hain. Total: <strong>₹{sentBatch.totalAmount}</strong> (
-              {sentBatch.payMethod === "upi" ? "Online UPI" : "Cash at Counter"})
+              {sentBatch.payMethod === "phonepe"
+                ? `PhonePe Verified${sentBatch.pgRef ? ` • Ref: ${sentBatch.pgRef}` : ""}`
+                : sentBatch.payMethod === "upi"
+                  ? "Online UPI"
+                  : "Cash at Counter"}
+              )
             </p>
           )}
           <p className="muted" style={{ fontSize: "0.74rem" }}>
@@ -495,6 +730,31 @@ export default function QrPrintPage({
         </div>
 
         <form onSubmit={handleSubmit} className="stack" style={{ padding: 18 }}>
+          {pgStatusBanner && (
+            <div
+              className={`pg-status-banner is-${pgStatusBanner.kind || "pending"}`}
+            >
+              <span>{pgStatusBanner.text}</span>
+              <div style={{ display: "flex", gap: 6 }}>
+                {pgStatusBanner.kind !== "success" && pgStatusBanner.orderId && (
+                  <button
+                    type="button"
+                    className="pay-copy-btn"
+                    onClick={() => verifyQrPhonePeReturn(pgStatusBanner.orderId)}
+                  >
+                    🔄 Check Again
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="pay-copy-btn"
+                  onClick={() => setPgStatusBanner(null)}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          )}
           <input
             ref={fileInputRef}
             type="file"
@@ -742,29 +1002,87 @@ export default function QrPrintPage({
             >
               PAYMENT METHOD (TOTAL: ₹{totalAmount})
             </span>
-            <div className="qrp-two">
+            <div className="qrp-three">
+              <button
+                type="button"
+                className={
+                  payMethod === "phonepe" ? "sdesk-step active" : "pay-copy-btn"
+                }
+                onClick={() => {
+                  setError("");
+                  setPayMethod("phonepe");
+                }}
+                style={{
+                  borderRadius: 10,
+                  background: payMethod === "phonepe" ? "#5f259f" : undefined,
+                  borderColor: payMethod === "phonepe" ? "#5f259f" : undefined,
+                  color: payMethod === "phonepe" ? "#ffffff" : undefined,
+                }}
+              >
+                ⚡ PhonePe Online
+              </button>
               <button
                 type="button"
                 className={
                   payMethod === "cash" ? "sdesk-step active" : "pay-copy-btn"
                 }
-                onClick={() => setPayMethod("cash")}
+                onClick={() => {
+                  setError("");
+                  setPayMethod("cash");
+                }}
                 style={{ borderRadius: 10 }}
               >
-                💵 Cash at Counter
+                💵 Cash Counter
               </button>
               <button
                 type="button"
                 className={
                   payMethod === "upi" ? "sdesk-step active" : "pay-copy-btn"
                 }
-                onClick={() => setPayMethod("upi")}
+                onClick={() => {
+                  setError("");
+                  setPayMethod("upi");
+                }}
                 style={{ borderRadius: 10 }}
               >
-                📱 Online UPI Pay
+                📱 Manual UPI
               </button>
             </div>
           </div>
+
+          {payMethod === "phonepe" && (
+            <div className="pg-gateway-box">
+              <div className="pg-gateway-head">
+                <span className="pg-brand-pill">💜 PhonePe Business Gateway</span>
+                <span
+                  className={`pg-mode-pill ${
+                    pgGateway?.configured
+                      ? pgGateway.mode === "production"
+                        ? "is-live"
+                        : "is-sandbox"
+                      : "is-setup"
+                  }`}
+                >
+                  {pgGateway?.configured
+                    ? pgGateway.mode === "production"
+                      ? "🟢 Live Active"
+                      : "🟡 Sandbox Test"
+                    : "⚙️ Keys Pending"}
+                </span>
+              </div>
+              <div className="pg-methods-row">
+                <span className="pg-method-chip">UPI</span>
+                <span className="pg-method-chip">PhonePe</span>
+                <span className="pg-method-chip">GPay / Paytm</span>
+                <span className="pg-method-chip">Cards</span>
+              </div>
+              <p className="muted" style={{ fontSize: "0.74rem", lineHeight: 1.45 }}>
+                Payment success hote hi aapki files counter par{" "}
+                <strong>Auto-Verified Paid</strong> status ke saath automatically
+                bhej di jayengi.
+              </p>
+            </div>
+          )}
 
           {payMethod === "upi" && (
             <div className="pay-upi-box">
@@ -801,14 +1119,20 @@ export default function QrPrintPage({
 
           <button
             type="submit"
-            className="auth-submit-btn"
+            className={
+              payMethod === "phonepe" ? "pg-btn-phonepe" : "auth-submit-btn"
+            }
             disabled={submitting}
           >
             {submitting
-              ? "Sending to Counter..."
-              : payMethod === "upi"
-              ? `Send Print & Verify ₹${totalAmount}`
-              : `Send Print & Pay ₹${totalAmount} at Counter`}
+              ? payMethod === "phonepe"
+                ? "⏳ PhonePe Checkout khul raha hai..."
+                : "Sending to Counter..."
+              : payMethod === "phonepe"
+                ? `⚡ PhonePe se ₹${totalAmount} Pay & Print Bhejein`
+                : payMethod === "upi"
+                  ? `Send Print & Verify ₹${totalAmount}`
+                  : `Send Print & Pay ₹${totalAmount} at Counter`}
           </button>
         </form>
       </div>
