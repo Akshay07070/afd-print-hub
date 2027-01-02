@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import bundledSnapshot from "../data/maharashtraBhartiSnapshot.json";
 import {
+  buildPageNumbers,
   buildWhatsAppText,
   computeTotalPosts,
   formatDateIN,
@@ -13,6 +14,7 @@ import {
   isExpiredUpdate,
   isSafeHttps,
   mergeExamUpdateFeeds,
+  paginateItems,
   parsePostRows,
   rowsToTextarea,
 } from "../utils/examHelpers";
@@ -26,6 +28,7 @@ const AUTO_FEED_CACHE_KEY = "afd_v5_all_gov_bharti_mr_v4";
 const HIDDEN_AUTO_IDS_KEY = "afd_v5_hidden_auto_exam_ids";
 const DAILY_SNAPSHOT_URL = "/data/maharashtra-bharti.json";
 const LIVE_API_URL = "/api/maharashtra-bharti";
+const JAHIRAT_PER_PAGE = 10;
 const DEFAULT_MH_AGE_LIMIT =
   "खुला प्रवर्ग: 18 ते 38 वर्षे | मागासवर्ग (SC/ST/OBC): 18 ते 43 वर्षे (5 वर्षे सूट)";
 
@@ -345,7 +348,17 @@ export default function ExamUpdatesBoard({
   const [note, setNote] = useState("");
   const [showExpired, setShowExpired] = useState(false);
   const [copiedWa, setCopiedWa] = useState(false);
+  const [bhartiPage, setBhartiPage] = useState(1);
+  const [hallPage, setHallPage] = useState(1);
+  const [resultPage, setResultPage] = useState(1);
   const mountedRef = useRef(true);
+  const bhartiListTopRef = useRef(null);
+
+  const resetPages = () => {
+    setBhartiPage(1);
+    setHallPage(1);
+    setResultPage(1);
+  };
 
   const isControlledPost = typeof onOpenPost === "function";
   const activeId = isControlledPost ? String(activePostId || "") : internalActiveId;
@@ -677,6 +690,17 @@ export default function ExamUpdatesBoard({
   const bhartiRows = filteredAll.filter((i) => i.section === "Bharti");
   const hallTickets = filteredAll.filter((i) => i.section === "HallTicket");
   const results = filteredAll.filter((i) => i.section === "Result");
+  const bhartiPager = paginateItems(bhartiRows, bhartiPage, JAHIRAT_PER_PAGE);
+  const hallPager = paginateItems(hallTickets, hallPage, JAHIRAT_PER_PAGE);
+  const resultPager = paginateItems(results, resultPage, JAHIRAT_PER_PAGE);
+  const bhartiPageNumbers = buildPageNumbers(bhartiPager.page, bhartiPager.totalPages);
+
+  const goToBhartiPage = (nextPage) => {
+    const clamped = Math.min(Math.max(1, nextPage), bhartiPager.totalPages);
+    setBhartiPage(clamped);
+    bhartiListTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const activeItem = items.find((i) => i.id === activeId) || null;
   const isPostPageView = Boolean(activeId) && !(isEditor && showForm);
 
@@ -1538,7 +1562,10 @@ export default function ExamUpdatesBoard({
               <button
                 key={chip.id}
                 type="button"
-                onClick={() => setSelectedCat(chip.id)}
+                onClick={() => {
+                  setSelectedCat(chip.id);
+                  resetPages();
+                }}
                 style={{
                   border: active
                     ? "1.5px solid #0f766e"
@@ -1580,7 +1607,10 @@ export default function ExamUpdatesBoard({
             type="text"
             placeholder="महाराष्ट्र, केंद्र, बँक, आर्मी, अग्निवीर शोधा..."
             value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
+            onChange={(e) => {
+              setSearchText(e.target.value);
+              resetPages();
+            }}
             style={{ width: 235, minHeight: 38 }}
           />
           {expiredCount > 0 && (
@@ -1599,7 +1629,10 @@ export default function ExamUpdatesBoard({
               <input
                 type="checkbox"
                 checked={showExpired}
-                onChange={(e) => setShowExpired(e.target.checked)}
+                onChange={(e) => {
+                  setShowExpired(e.target.checked);
+                  resetPages();
+                }}
                 style={{ width: "auto", minHeight: "auto" }}
               />
               Expired ({expiredCount})
@@ -1927,11 +1960,46 @@ export default function ExamUpdatesBoard({
           alignItems: "start",
         }}
       >
-        <div className="stack" style={{ gap: 10 }}>
-          {bhartiRows.length === 0 ? (
+        <div ref={bhartiListTopRef} className="stack" style={{ gap: 10 }}>
+          {bhartiPager.totalItems > 0 && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                padding: "8px 12px",
+                borderRadius: 11,
+                background: "#f8fafc",
+                border: "1px solid #dbe6e4",
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                color: "#334155",
+              }}
+            >
+              <span>
+                📋 जाहिराती: <strong>{bhartiPager.startIndex}–{bhartiPager.endIndex}</strong> (एकूण {bhartiPager.totalItems})
+              </span>
+              <span
+                style={{
+                  padding: "2px 9px",
+                  borderRadius: 999,
+                  background: "#f0fdfa",
+                  border: "1px solid #99f6e4",
+                  color: "#0f766e",
+                  fontWeight: 800,
+                }}
+              >
+                पान {bhartiPager.page} / {bhartiPager.totalPages}
+              </span>
+            </div>
+          )}
+
+          {bhartiPager.items.length === 0 ? (
             <div className="panel muted">Is filter me koi bharti nahi mili.</div>
           ) : (
-            bhartiRows.map((row) => {
+            bhartiPager.items.map((row) => {
               const badge = getTagStyle(row.tag);
               const catBadge = getCategoryBadgeStyle(row.category);
               return (
@@ -2119,6 +2187,99 @@ export default function ExamUpdatesBoard({
               );
             })
           )}
+
+          {bhartiPager.totalPages > 1 && (
+            <nav
+              aria-label="जाहिरात पान नेव्हिगेशन"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                padding: "12px 14px",
+                borderRadius: 14,
+                background: "#f8fafc",
+                border: "1px solid #cbd5e1",
+                marginTop: 4,
+              }}
+            >
+              <button
+                type="button"
+                disabled={!bhartiPager.hasPrev}
+                onClick={() => goToBhartiPage(bhartiPager.page - 1)}
+                style={{
+                  border: "1px solid #cbd5e1",
+                  borderRadius: 10,
+                  padding: "8px 13px",
+                  minHeight: 38,
+                  background: bhartiPager.hasPrev ? "#ffffff" : "#f1f5f9",
+                  color: bhartiPager.hasPrev ? "#03252e" : "#94a3b8",
+                  fontSize: "0.78rem",
+                  fontWeight: 800,
+                  cursor: bhartiPager.hasPrev ? "pointer" : "not-allowed",
+                }}
+              >
+                ← मागील (Prev)
+              </button>
+
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5 }}>
+                {bhartiPageNumbers.map((num, idx) =>
+                  num === "..." ? (
+                    <span
+                      key={`dots-${idx}`}
+                      style={{ padding: "0 4px", color: "#64748b", fontWeight: 700 }}
+                    >
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={`page-${num}`}
+                      type="button"
+                      aria-current={bhartiPager.page === num ? "page" : undefined}
+                      onClick={() => goToBhartiPage(num)}
+                      style={{
+                        border:
+                          bhartiPager.page === num
+                            ? "1.5px solid #0f766e"
+                            : "1px solid #cbd5e1",
+                        borderRadius: 9,
+                        minWidth: 34,
+                        minHeight: 34,
+                        padding: "4px 8px",
+                        background: bhartiPager.page === num ? "#0f766e" : "#ffffff",
+                        color: bhartiPager.page === num ? "#ffffff" : "#1e293b",
+                        fontSize: "0.76rem",
+                        fontWeight: 800,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {num}
+                    </button>
+                  )
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={!bhartiPager.hasNext}
+                onClick={() => goToBhartiPage(bhartiPager.page + 1)}
+                style={{
+                  border: "none",
+                  borderRadius: 10,
+                  padding: "8px 15px",
+                  minHeight: 38,
+                  background: bhartiPager.hasNext ? "#0f766e" : "#cbd5e1",
+                  color: "#ffffff",
+                  fontSize: "0.79rem",
+                  fontWeight: 800,
+                  cursor: bhartiPager.hasNext ? "pointer" : "not-allowed",
+                }}
+              >
+                पुढील पान (Next) →
+              </button>
+            </nav>
+          )}
         </div>
 
         <div className="stack" style={{ gap: 12 }}>
@@ -2133,94 +2294,162 @@ export default function ExamUpdatesBoard({
           >
             <div
               style={{
-                display: "inline-block",
-                background: "#0f766e",
-                color: "#ffffff",
-                borderRadius: 999,
-                padding: "4px 12px",
-                fontSize: "0.76rem",
-                fontWeight: 800,
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 6,
                 marginBottom: 10,
               }}
             >
-              प्रवेशपत्र व परीक्षा वेळापत्रक (Hall Ticket / Exam)
+              <div
+                style={{
+                  display: "inline-block",
+                  background: "#0f766e",
+                  color: "#ffffff",
+                  borderRadius: 999,
+                  padding: "4px 12px",
+                  fontSize: "0.76rem",
+                  fontWeight: 800,
+                }}
+              >
+                प्रवेशपत्र व परीक्षा वेळापत्रक (Hall Ticket / Exam)
+              </div>
+              {hallPager.totalPages > 1 && (
+                <span style={{ fontSize: "0.7rem", fontWeight: 700, color: "#475569" }}>
+                  पान {hallPager.page}/{hallPager.totalPages}
+                </span>
+              )}
             </div>
-            {hallTickets.length === 0 ? (
+            {hallPager.items.length === 0 ? (
               <div className="muted" style={{ fontSize: "0.78rem" }}>
                 या फिल्टरमध्ये सध्या प्रवेशपत्र / वेळापत्रक सूचना नाही.
               </div>
             ) : (
-              <ul
-                style={{
-                  listStyle: "none",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 8,
-                }}
-              >
-                {hallTickets.map((ht) => (
-                  <li
-                    key={ht.id}
+              <>
+                <ul
+                  style={{
+                    listStyle: "none",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  {hallPager.items.map((ht) => (
+                    <li
+                      key={ht.id}
+                      style={{
+                        borderBottom: "1px solid #f1f5f9",
+                        paddingBottom: 7,
+                        fontSize: "0.8rem",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openPostPage(ht.id)}
+                        style={{
+                          border: "none",
+                          background: "transparent",
+                          padding: 0,
+                          textAlign: "left",
+                          color: "#0f172a",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        » {ht.title}
+                        {ht.department && (
+                          <span
+                            style={{
+                              display: "block",
+                              fontSize: "0.69rem",
+                              color: "#0f766e",
+                              fontWeight: 600,
+                              marginTop: 2,
+                            }}
+                          >
+                            {ht.department}
+                            {ht.postDate ? ` • ${formatDateIN(ht.postDate)}` : ""}
+                          </span>
+                        )}
+                      </button>
+                      {isEditor && (
+                        <div style={{ display: "flex", gap: 4 }}>
+                          <button
+                            type="button"
+                            className="adm-act-amber"
+                            onClick={() => handleEdit(ht)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-act-red"
+                            onClick={() => handleDelete(ht.id)}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {hallPager.totalPages > 1 && (
+                  <div
                     style={{
-                      borderBottom: "1px solid #f1f5f9",
-                      paddingBottom: 7,
-                      fontSize: "0.8rem",
                       display: "flex",
-                      justifyContent: "space-between",
                       alignItems: "center",
+                      justifyContent: "space-between",
                       gap: 8,
+                      marginTop: 10,
                     }}
                   >
                     <button
                       type="button"
-                      onClick={() => openPostPage(ht.id)}
+                      disabled={!hallPager.hasPrev}
+                      onClick={() => setHallPage((p) => Math.max(1, p - 1))}
                       style={{
-                        border: "none",
-                        background: "transparent",
-                        padding: 0,
-                        textAlign: "left",
-                        color: "#0f172a",
-                        fontWeight: 700,
-                        cursor: "pointer",
+                        border: "1px solid #cbd5e1",
+                        borderRadius: 8,
+                        padding: "5px 10px",
+                        background: hallPager.hasPrev ? "#ffffff" : "#f1f5f9",
+                        color: hallPager.hasPrev ? "#03252e" : "#94a3b8",
+                        fontSize: "0.72rem",
+                        fontWeight: 800,
+                        cursor: hallPager.hasPrev ? "pointer" : "not-allowed",
                       }}
                     >
-                      » {ht.title}
-                      {ht.department && (
-                        <span
-                          style={{
-                            display: "block",
-                            fontSize: "0.69rem",
-                            color: "#0f766e",
-                            fontWeight: 600,
-                            marginTop: 2,
-                          }}
-                        >
-                          {ht.department}
-                          {ht.postDate ? ` • ${formatDateIN(ht.postDate)}` : ""}
-                        </span>
-                      )}
+                      ← मागील
                     </button>
-                    {isEditor && (
-                      <div style={{ display: "flex", gap: 4 }}>
-                        <button
-                          type="button"
-                          className="adm-act-amber"
-                          onClick={() => handleEdit(ht)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="adm-act-red"
-                          onClick={() => handleDelete(ht.id)}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
+                    <span style={{ fontSize: "0.71rem", color: "#475569", fontWeight: 700 }}>
+                      {hallPager.startIndex}–{hallPager.endIndex} / {hallPager.totalItems}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!hallPager.hasNext}
+                      onClick={() =>
+                        setHallPage((p) => Math.min(hallPager.totalPages, p + 1))
+                      }
+                      style={{
+                        border: "none",
+                        borderRadius: 8,
+                        padding: "5px 11px",
+                        background: hallPager.hasNext ? "#0f766e" : "#cbd5e1",
+                        color: "#ffffff",
+                        fontSize: "0.72rem",
+                        fontWeight: 800,
+                        cursor: hallPager.hasNext ? "pointer" : "not-allowed",
+                      }}
+                    >
+                      पुढील →
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -2235,94 +2464,162 @@ export default function ExamUpdatesBoard({
           >
             <div
               style={{
-                display: "inline-block",
-                background: "#03252e",
-                color: "#ffffff",
-                borderRadius: 999,
-                padding: "4px 12px",
-                fontSize: "0.76rem",
-                fontWeight: 800,
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 6,
                 marginBottom: 10,
               }}
             >
-              निकाल व निवड यादी (Results / Merit List)
+              <div
+                style={{
+                  display: "inline-block",
+                  background: "#03252e",
+                  color: "#ffffff",
+                  borderRadius: 999,
+                  padding: "4px 12px",
+                  fontSize: "0.76rem",
+                  fontWeight: 800,
+                }}
+              >
+                निकाल व निवड यादी (Results / Merit List)
+              </div>
+              {resultPager.totalPages > 1 && (
+                <span style={{ fontSize: "0.7rem", fontWeight: 700, color: "#475569" }}>
+                  पान {resultPager.page}/{resultPager.totalPages}
+                </span>
+              )}
             </div>
-            {results.length === 0 ? (
+            {resultPager.items.length === 0 ? (
               <div className="muted" style={{ fontSize: "0.78rem" }}>
                 या फिल्टरमध्ये सध्या निकाल / निवड यादी सूचना नाही.
               </div>
             ) : (
-              <ul
-                style={{
-                  listStyle: "none",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 8,
-                }}
-              >
-                {results.map((resItem) => (
-                  <li
-                    key={resItem.id}
+              <>
+                <ul
+                  style={{
+                    listStyle: "none",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  {resultPager.items.map((resItem) => (
+                    <li
+                      key={resItem.id}
+                      style={{
+                        borderBottom: "1px solid #f1f5f9",
+                        paddingBottom: 7,
+                        fontSize: "0.8rem",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openPostPage(resItem.id)}
+                        style={{
+                          border: "none",
+                          background: "transparent",
+                          padding: 0,
+                          textAlign: "left",
+                          color: "#0f172a",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        » {resItem.title}
+                        {resItem.department && (
+                          <span
+                            style={{
+                              display: "block",
+                              fontSize: "0.69rem",
+                              color: "#475569",
+                              fontWeight: 600,
+                              marginTop: 2,
+                            }}
+                          >
+                            {resItem.department}
+                            {resItem.postDate ? ` • ${formatDateIN(resItem.postDate)}` : ""}
+                          </span>
+                        )}
+                      </button>
+                      {isEditor && (
+                        <div style={{ display: "flex", gap: 4 }}>
+                          <button
+                            type="button"
+                            className="adm-act-amber"
+                            onClick={() => handleEdit(resItem)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-act-red"
+                            onClick={() => handleDelete(resItem.id)}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {resultPager.totalPages > 1 && (
+                  <div
                     style={{
-                      borderBottom: "1px solid #f1f5f9",
-                      paddingBottom: 7,
-                      fontSize: "0.8rem",
                       display: "flex",
-                      justifyContent: "space-between",
                       alignItems: "center",
+                      justifyContent: "space-between",
                       gap: 8,
+                      marginTop: 10,
                     }}
                   >
                     <button
                       type="button"
-                      onClick={() => openPostPage(resItem.id)}
+                      disabled={!resultPager.hasPrev}
+                      onClick={() => setResultPage((p) => Math.max(1, p - 1))}
                       style={{
-                        border: "none",
-                        background: "transparent",
-                        padding: 0,
-                        textAlign: "left",
-                        color: "#0f172a",
-                        fontWeight: 700,
-                        cursor: "pointer",
+                        border: "1px solid #cbd5e1",
+                        borderRadius: 8,
+                        padding: "5px 10px",
+                        background: resultPager.hasPrev ? "#ffffff" : "#f1f5f9",
+                        color: resultPager.hasPrev ? "#03252e" : "#94a3b8",
+                        fontSize: "0.72rem",
+                        fontWeight: 800,
+                        cursor: resultPager.hasPrev ? "pointer" : "not-allowed",
                       }}
                     >
-                      » {resItem.title}
-                      {resItem.department && (
-                        <span
-                          style={{
-                            display: "block",
-                            fontSize: "0.69rem",
-                            color: "#475569",
-                            fontWeight: 600,
-                            marginTop: 2,
-                          }}
-                        >
-                          {resItem.department}
-                          {resItem.postDate ? ` • ${formatDateIN(resItem.postDate)}` : ""}
-                        </span>
-                      )}
+                      ← मागील
                     </button>
-                    {isEditor && (
-                      <div style={{ display: "flex", gap: 4 }}>
-                        <button
-                          type="button"
-                          className="adm-act-amber"
-                          onClick={() => handleEdit(resItem)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="adm-act-red"
-                          onClick={() => handleDelete(resItem.id)}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
+                    <span style={{ fontSize: "0.71rem", color: "#475569", fontWeight: 700 }}>
+                      {resultPager.startIndex}–{resultPager.endIndex} / {resultPager.totalItems}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!resultPager.hasNext}
+                      onClick={() =>
+                        setResultPage((p) => Math.min(resultPager.totalPages, p + 1))
+                      }
+                      style={{
+                        border: "none",
+                        borderRadius: 8,
+                        padding: "5px 11px",
+                        background: resultPager.hasNext ? "#03252e" : "#cbd5e1",
+                        color: "#ffffff",
+                        fontSize: "0.72rem",
+                        fontWeight: 800,
+                        cursor: resultPager.hasNext ? "pointer" : "not-allowed",
+                      }}
+                    >
+                      पुढील →
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

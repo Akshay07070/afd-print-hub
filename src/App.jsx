@@ -253,7 +253,7 @@ export default function App() {
       const cleanId = String(postId || "").trim();
       if (!cleanId) return;
       setMenuOpen(false);
-      setCategory("exam");
+      setCategory((prev) => (prev === "all" || prev === "exam" ? prev : "exam"));
       setActiveExamPostId(cleanId);
       const baseTab = tab === "tools" ? "tools" : "home";
       window.history.pushState(
@@ -304,7 +304,7 @@ export default function App() {
           : parseBhartiHashPostId(window.location.hash);
       setActiveExamPostId(nextPostId);
       if (nextPostId) {
-        setCategory("exam");
+        setCategory((prev) => (prev === "all" || prev === "exam" ? prev : "exam"));
       }
       if (state && validTabs.includes(state.afdTab)) {
         setTab(state.afdTab);

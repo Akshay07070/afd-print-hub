@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPageNumbers,
   buildWhatsAppText,
   computeTotalPosts,
   formatDateIN,
@@ -12,6 +13,7 @@ import {
   isExpiredUpdate,
   isSafeHttps,
   mergeExamUpdateFeeds,
+  paginateItems,
   parseBhartiHashPostId,
   parsePostRows,
   rowsToTextarea,
@@ -136,5 +138,33 @@ describe("examHelpers", () => {
     expect(parseBhartiHashPostId("#tools/bharti/upd%20456")).toBe("upd 456");
     expect(parseBhartiHashPostId("#home")).toBe("");
     expect(parseBhartiHashPostId("#tools/photoSign")).toBe("");
+  });
+
+  it("paginates jahirat lists strictly to 10 items per page with safe clamping", () => {
+    const sample = Array.from({ length: 25 }, (_, i) => ({ id: `post-${i + 1}` }));
+    const p1 = paginateItems(sample, 1, 10);
+    expect(p1.page).toBe(1);
+    expect(p1.totalPages).toBe(3);
+    expect(p1.startIndex).toBe(1);
+    expect(p1.endIndex).toBe(10);
+    expect(p1.hasPrev).toBe(false);
+    expect(p1.hasNext).toBe(true);
+    expect(p1.items).toHaveLength(10);
+    expect(p1.items[0].id).toBe("post-1");
+
+    const p2 = paginateItems(sample, 2, 10);
+    expect(p2.startIndex).toBe(11);
+    expect(p2.endIndex).toBe(20);
+    expect(p2.hasPrev).toBe(true);
+    expect(p2.hasNext).toBe(true);
+    expect(p2.items[0].id).toBe("post-11");
+
+    const p3 = paginateItems(sample, 99, 10);
+    expect(p3.page).toBe(3);
+    expect(p3.items).toHaveLength(5);
+    expect(p3.hasNext).toBe(false);
+
+    expect(buildPageNumbers(1, 5)).toEqual([1, 2, 3, 4, 5]);
+    expect(buildPageNumbers(5, 10)).toEqual([1, "...", 4, 5, 6, "...", 10]);
   });
 });

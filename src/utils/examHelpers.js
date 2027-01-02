@@ -239,3 +239,42 @@ export function parseBhartiHashPostId(hash) {
   }
 }
 
+export function paginateItems(list, page = 1, pageSize = 10) {
+  const safeList = Array.isArray(list) ? list : [];
+  const safeSize = Math.max(1, Number(pageSize) || 10);
+  const totalItems = safeList.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / safeSize));
+  const safePage = Math.min(Math.max(1, Math.floor(Number(page) || 1)), totalPages);
+  const sliceStart = (safePage - 1) * safeSize;
+  const items = safeList.slice(sliceStart, sliceStart + safeSize);
+
+  return {
+    page: safePage,
+    pageSize: safeSize,
+    totalItems,
+    totalPages,
+    startIndex: totalItems === 0 ? 0 : sliceStart + 1,
+    endIndex: totalItems === 0 ? 0 : sliceStart + items.length,
+    hasPrev: safePage > 1,
+    hasNext: safePage < totalPages,
+    items,
+  };
+}
+
+export function buildPageNumbers(currentPage, totalPages) {
+  const total = Math.max(1, Math.floor(Number(totalPages) || 1));
+  const current = Math.min(Math.max(1, Math.floor(Number(currentPage) || 1)), total);
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+  const pages = [1];
+  const left = Math.max(2, current - 1);
+  const right = Math.min(total - 1, current + 1);
+  if (left > 2) pages.push("...");
+  for (let p = left; p <= right; p += 1) {
+    pages.push(p);
+  }
+  if (right < total - 1) pages.push("...");
+  pages.push(total);
+  return pages;
+}
