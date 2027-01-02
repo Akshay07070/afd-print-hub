@@ -27,6 +27,7 @@ import {
   savePendingCheckout,
   verifyPhonePeOrder,
 } from "../utils/phonepeClient";
+import { runRazorpayCheckout } from "../utils/razorpayClient";
 
 const makeFileKey = (f) => `${f.name}-${f.size}-${f.lastModified}`;
 
@@ -41,6 +42,7 @@ export default function QrPrintPage({
   activeUpiId,
   upiQrImage = "",
   pgGateway = { configured: false, mode: "sandbox" },
+  rzpGateway = { configured: false, mode: "sandbox" },
   onAddQrOrder,
 }) {
   const fileInputRef = useRef(null);
@@ -65,7 +67,6 @@ export default function QrPrintPage({
   const [pages, setPages] = useState(1);
   const [copies, setCopies] = useState(1);
   const [payMethod, setPayMethod] = useState("cash");
-  const [utr, setUtr] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [pgStatusBanner, setPgStatusBanner] = useState(null);
@@ -134,7 +135,9 @@ export default function QrPrintPage({
           colorRate,
         });
 
-  const hasApiGateway = Boolean(pgGateway?.configured);
+  const hasRazorpay = Boolean(rzpGateway?.configured);
+  const hasPhonePe = Boolean(pgGateway?.configured);
+  const hasApiGateway = hasRazorpay || hasPhonePe;
 
   const handlePickFiles = (e) => {
     const incoming = Array.from(e.target.files || []);
@@ -375,12 +378,6 @@ export default function QrPrintPage({
       return;
     }
 
-    const cleanUtr = utr.replace(/\D/g, "");
-    if (payMethod === "upi" && cleanUtr.length !== 12) {
-      setError("Online UPI payment ke liye exact 12-digit UTR number daalein.");
-      return;
-    }
-
     const params = new URLSearchParams(window.location.search);
     const ownerPhone = String(params.get("owner") || "")
       .replace(/\D/g, "")
@@ -400,8 +397,22 @@ export default function QrPrintPage({
           ? ` • p.${pageRange.trim()}`
           : "";
 
-      // PhonePe Business Payment Gateway redirect flow (files staged safely in IndexedDB)
-      if (payMethod === "phonepe") {
+      let gatewayVerifiedRef = "";
+      let gatewayProvider = "";
+
+      // Instant online gateway flow (Razorpay popup or PhonePe redirect)
+      if (payMethod === "phonepe" && hasRazorpay) {
+        const verified = await runRazorpayCheckout({
+          amount: totalAmount,
+          purpose: "qrprint",
+          phone: ownerPhone || "",
+          shopName,
+          itemId: `QRBATCH-${batchStamp}`,
+          itemLabel: `${shopName} Print (${selectedFiles.length} file)`,
+        });
+        gatewayVerifiedRef = verified.paymentId || verified.orderId || "Verified";
+        gatewayProvider = "Razorpay";
+      } else if (payMethod === "phonepe" && hasPhonePe) {
         const stagedFiles = [];
         for (let i = 0; i < selectedFiles.length; i += 1) {
           const rawFile = selectedFiles[i];
@@ -493,9 +504,10 @@ export default function QrPrintPage({
             amount: colorMode === "color" ? colorRate : bwRate,
           };
 
-          const paymentLabel =
-            payMethod === "upi"
-              ? `UPI ₹${detail.amount} (UTR: ${cleanUtr})`
+          const paymentLabel = gatewayVerifiedRef
+            ? `${gatewayProvider} Paid ₹${detail.amount} (Ref: ${gatewayVerifiedRef})`
+            : payMethod === "upi"
+              ? `UPI Paid ₹${detail.amount} (QR / Counter Check)`
               : `Cash at Counter ₹${detail.amount}`;
 
           const orderObj = {
@@ -520,7 +532,8 @@ export default function QrPrintPage({
             copies: safeCopies,
             totalAmount: detail.amount,
             paymentLabel,
-            paymentVerified: false,
+            paymentVerified: Boolean(gatewayVerifiedRef),
+            paymentGateway: gatewayProvider || undefined,
             status: "Pending",
             time: new Date().toLocaleTimeString("en-IN"),
             createdAt: batchStamp + i,
@@ -540,13 +553,13 @@ export default function QrPrintPage({
         tokens: createdTokens,
         ownerPhone: ownerPhone || "default",
         totalAmount,
-        payMethod,
+        payMethod: gatewayVerifiedRef ? "phonepe" : payMethod,
+        pgRef: gatewayVerifiedRef || "",
       });
       setSelectedFiles([]);
       setFilePagesMap({});
       setPages(1);
       setPageRange("");
-      setUtr("");
     } catch (err) {
       setError(
         err?.message ||
@@ -1054,15 +1067,19 @@ export default function QrPrintPage({
           {hasApiGateway && payMethod === "phonepe" && (
             <div className="pg-gateway-box">
               <div className="pg-gateway-head">
-                <span className="pg-brand-pill">💜 PhonePe Business Gateway</span>
+                <span className="pg-brand-pill">
+                  {hasRazorpay ? "⚡ Razorpay Instant Pay" : "💜 PhonePe Business Gateway"}
+                </span>
                 <span
                   className={`pg-mode-pill ${
-                    pgGateway.mode === "production" ? "is-live" : "is-sandbox"
+                    (hasRazorpay ? rzpGateway.mode : pgGateway.mode) === "production"
+                      ? "is-live"
+                      : "is-sandbox"
                   }`}
                 >
-                  {pgGateway.mode === "production"
-                    ? "🟢 Live Active"
-                    : "🟡 Sandbox Test"}
+                  {(hasRazorpay ? rzpGateway.mode : pgGateway.mode) === "production"
+                    ? "🟢 Live Auto-Verify"
+                    : "🟡 Test Mode"}
                 </span>
               </div>
               <div className="pg-methods-row">
@@ -1074,35 +1091,20 @@ export default function QrPrintPage({
               <p className="muted" style={{ fontSize: "0.74rem", lineHeight: 1.45 }}>
                 Payment success hote hi aapki files counter par{" "}
                 <strong>Auto-Verified Paid</strong> status ke saath automatically
-                bhej di jayengi.
+                bhej di jayengi aur Live Token screen khul jayegi.
               </p>
             </div>
           )}
 
           {payMethod === "upi" && (
-            <div className="stack" style={{ gap: 10 }}>
-              <UpiPaymentCard
-                amount={totalAmount}
-                note={`${settings?.shopName || "Print"} ${fileCount} file`}
-                shopName={settings?.shopName || "AFD Print Hub"}
-                upiId={activeUpiId}
-                upiQrImage={upiQrImage}
-                compact
-              />
-              <label>
-                Payment ke baad 12-Digit UTR / Ref Number Daalein
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={12}
-                  placeholder="12-digit UTR number daalein"
-                  value={utr}
-                  onChange={(e) =>
-                    setUtr(e.target.value.replace(/\D/g, "").slice(0, 12))
-                  }
-                />
-              </label>
-            </div>
+            <UpiPaymentCard
+              amount={totalAmount}
+              note={`${settings?.shopName || "Print"} ${fileCount} file`}
+              shopName={settings?.shopName || "AFD Print Hub"}
+              upiId={activeUpiId}
+              upiQrImage={upiQrImage}
+              compact
+            />
           )}
 
           {error && <p className="error-text">{error}</p>}
@@ -1121,12 +1123,12 @@ export default function QrPrintPage({
           >
             {submitting
               ? hasApiGateway && payMethod === "phonepe"
-                ? "⏳ PhonePe Checkout khul raha hai..."
+                ? "⏳ Payment Checkout khul raha hai..."
                 : "Sending to Counter..."
               : hasApiGateway && payMethod === "phonepe"
-                ? `⚡ PhonePe se ₹${totalAmount} Pay & Print Bhejein`
+                ? `⚡ Pay ₹${totalAmount} & Print Bhejein (Auto-Redirect)`
                 : payMethod === "upi"
-                  ? `✅ Send Print & Confirm ₹${totalAmount}`
+                  ? `✅ Maine ₹${totalAmount} Pay Kar Diya — Print Bhejein`
                   : `Send Print & Pay ₹${totalAmount} at Counter`}
           </button>
         </form>

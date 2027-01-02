@@ -1167,7 +1167,7 @@ export default function AdminPanel({
                     <thead>
                       <tr>
                         <th>USER</th>
-                        <th>AMOUNT / UTR</th>
+                        <th>AMOUNT / REF</th>
                         <th>ACTION</th>
                       </tr>
                     </thead>
@@ -1501,7 +1501,7 @@ export default function AdminPanel({
                   <tr>
                     <th>TYPE</th>
                     <th>USER</th>
-                    <th>DETAILS / UTR</th>
+                    <th>DETAILS / REF</th>
                     <th>STATUS</th>
                     <th>ACTION</th>
                   </tr>
@@ -1522,7 +1522,7 @@ export default function AdminPanel({
                             {r.userName} ({r.phone})
                           </td>
                           <td>
-                            ₹{r.amount} • UTR: {r.utr}
+                            ₹{r.amount} • Ref: {r.utr}
                           </td>
                           <td>{r.status}</td>
                           <td>
@@ -1554,7 +1554,7 @@ export default function AdminPanel({
                             {r.userName} ({r.phone})
                           </td>
                           <td>
-                            ₹{r.price} • UTR: {r.utr}
+                            ₹{r.price} • Ref: {r.utr}
                           </td>
                           <td>{r.status}</td>
                           <td>

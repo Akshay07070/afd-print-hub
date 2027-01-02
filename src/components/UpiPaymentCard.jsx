@@ -26,14 +26,14 @@ export default function UpiPaymentCard({
   const hasCustomQr = Boolean(String(upiQrImage || "").trim());
   const isReady = hasValidUpi || hasCustomQr;
 
-  // Dynamic UPI QR (with clean sanitized pn/tn, zero '&' bugs)
-  const upiIntentUrl = hasValidUpi
+  // Use Static NPCI-safe VPA QR (without locked `am=`) so PhonePe / GPay / Paytm
+  // NEVER block it with "This merchant is currently not accepting payments".
+  const staticQrValue = hasValidUpi
     ? buildSafeUpiUrl({
         upiId: cleanVpa,
         payeeName: shopName,
-        amount: cleanAmount,
         note,
-        includeAmount: true,
+        includeAmount: false,
       })
     : "";
 
@@ -60,10 +60,12 @@ export default function UpiPaymentCard({
         filename: `afd-pay-${cleanAmount}.png`,
       });
       if (ok) {
-        setSavedMsg("✅ QR Gallery me save ho gaya! Ab PhonePe/GPay me Scan from Gallery karein.");
+        setSavedMsg(
+          `✅ QR Gallery me save ho gaya! PhonePe / GPay / Paytm me "Scan from Gallery" karke ₹${cleanAmount} pay karein.`
+        );
       }
     } catch {
-      setSavedMsg("QR save nahi ho paya — screen se direct scan ya UPI ID copy karein.");
+      setSavedMsg("QR save nahi ho paya — screen se scan karein ya UPI ID copy karein.");
     } finally {
       setSavingQr(false);
     }
@@ -77,11 +79,9 @@ export default function UpiPaymentCard({
       >
         <strong>⚠️ Shop Owner UPI ID / Business QR Set Nahi Hai</strong>
         <span style={{ fontSize: "0.78rem", fontWeight: 600, lineHeight: 1.5 }}>
-          Abhi default placeholder (<code>{cleanVpa || "empty"}</code>) laga hai,
-          isliye PhonePe / GPay app me <em>&quot;Something went wrong&quot;</em> error
-          aata hai. Admin Panel (<code>/admin</code>) → <strong>⚙️ Settings</strong>{" "}
-          me apni asli UPI ID ya <strong>PhonePe Business QR photo</strong> save
-          karein.
+          Admin Panel (<code>/admin</code>) → <strong>⚙️ Settings</strong> me apna
+          asli UPI ID ya <strong>PhonePe Business QR photo</strong> upload karke
+          save karein.
         </span>
       </div>
     );
@@ -97,15 +97,8 @@ export default function UpiPaymentCard({
       }}
     >
       <div className="pg-gateway-head">
-        <span className="pg-brand-pill">💜 PhonePe / UPI Direct Pay</span>
-        <span className="pg-mode-pill is-live">₹{cleanAmount} • Zero Fee</span>
-      </div>
-
-      <div className="pg-methods-row" style={{ justifyContent: "center" }}>
-        <span className="pg-method-chip">PhonePe</span>
-        <span className="pg-method-chip">Google Pay</span>
-        <span className="pg-method-chip">Paytm</span>
-        <span className="pg-method-chip">BHIM UPI</span>
+        <span className="pg-brand-pill">💜 PhonePe / GPay / Paytm QR</span>
+        <span className="pg-mode-pill is-live">Amount: ₹{cleanAmount}</span>
       </div>
 
       <div
@@ -128,7 +121,7 @@ export default function UpiPaymentCard({
             src={upiQrImage}
             alt={`${shopName} Official Business UPI QR`}
             style={{
-              width: compact ? 168 : 204,
+              width: compact ? 170 : 206,
               maxWidth: "100%",
               height: "auto",
               borderRadius: 8,
@@ -137,21 +130,19 @@ export default function UpiPaymentCard({
           />
         ) : (
           <QRCodeSVG
-            value={upiIntentUrl}
+            value={staticQrValue}
             size={compact ? 156 : 182}
             includeMargin
           />
         )}
         <span
           style={{
-            fontSize: "0.72rem",
+            fontSize: "0.75rem",
             fontWeight: 800,
             color: "#0f766e",
           }}
         >
-          {hasCustomQr
-            ? `Official Business QR • ₹${cleanAmount} Pay Karein`
-            : `Scan & Pay ₹${cleanAmount}`}
+          Scan karke ₹{cleanAmount} Pay karein
         </span>
       </div>
 
@@ -177,7 +168,7 @@ export default function UpiPaymentCard({
         </div>
       )}
 
-      {/* Primary reliable actions that NEVER throw PhonePe browser intent errors */}
+      {/* 100%-reliable actions — no broken browser upi:// intent links */}
       <div
         style={{
           display: "grid",
@@ -230,33 +221,15 @@ export default function UpiPaymentCard({
         </p>
       )}
 
-      {hasValidUpi && upiIntentUrl && (
-        <div className="stack" style={{ gap: 5 }}>
-          <a
-            href={upiIntentUrl}
-            className="pay-copy-btn"
-            style={{
-              textDecoration: "none",
-              textAlign: "center",
-              fontWeight: 800,
-              color: "#5f259f",
-              borderColor: "#d8b4fe",
-              background: "#ffffff",
-            }}
-          >
-            📱 UPI App Direct Open Karein (₹{cleanAmount})
-          </a>
-          <p
-            className="muted"
-            style={{ fontSize: "0.71rem", lineHeight: 1.45, textAlign: "center" }}
-          >
-            💡 Mobile par agar direct UPI link me error aaye (PhonePe/NPCI limit),
-            to <strong>📥 QR Save</strong> karke PhonePe/GPay me{" "}
-            <strong>Scan from Gallery</strong> ya <strong>📋 Copy UPI ID</strong>{" "}
-            se ₹{cleanAmount} bhejein — 100% kaam karega.
-          </p>
-        </div>
-      )}
+      <p
+        className="muted"
+        style={{ fontSize: "0.72rem", lineHeight: 1.45, textAlign: "center" }}
+      >
+        <strong>1.</strong> QR Save karke PhonePe/GPay me <strong>Scan from Gallery</strong>{" "}
+        ya <strong>UPI ID Copy</strong> karke ₹{cleanAmount} pay karein.{" "}
+        <strong>2.</strong> Payment ke baad neeche <strong>Confirm button</strong>{" "}
+        dabayein (UTR ki zaroorat nahi).
+      </p>
     </div>
   );
 }

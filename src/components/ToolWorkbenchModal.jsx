@@ -1,6 +1,5 @@
 import { getFileInputMeta } from "../utils/toolProcessor";
 import InteractiveCropper from "./InteractiveCropper";
-import UpiPaymentCard from "./UpiPaymentCard";
 
 export default function ToolWorkbenchModal({
   activeTool,
@@ -28,13 +27,9 @@ export default function ToolWorkbenchModal({
   setPayUsing,
   setModalErr,
   user,
-  shopName = "AFD Print Hub",
   getPrice,
-  activeUpiId,
-  upiQrImage = "",
-  utrRef,
-  setUtrRef,
-  onCopyUpi,
+  rzpGateway = { configured: false, mode: "sandbox" },
+  onOpenWallet,
   modalErr,
   busy,
   output,
@@ -337,39 +332,40 @@ export default function ToolWorkbenchModal({
             <option value="wallet">
               Pay from Wallet (₹{finalPrice} — Balance: ₹{user.wallet})
             </option>
-            <option value="upi">Pay via UPI QR / App (₹{finalPrice})</option>
+            {rzpGateway?.configured && (
+              <option value="razorpay">
+                ⚡ Online Pay Instant (₹{finalPrice} — PhonePe/GPay/Card)
+              </option>
+            )}
           </select>
         </label>
 
-        {payUsing === "upi" && (
-          <div className="stack mt-8" style={{ gap: 10 }}>
-            <UpiPaymentCard
-              amount={finalPrice}
-              note={activeTool.title}
-              shopName={shopName}
-              upiId={activeUpiId}
-              upiQrImage={upiQrImage}
-              onCopyUpi={onCopyUpi}
-              compact
-            />
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={12}
-              placeholder="12-digit numeric UTR / Ref ID daalein"
-              value={utrRef}
-              onChange={(e) => {
-                setUtrRef(e.target.value.replace(/\D/g, "").slice(0, 12));
-                setModalErr("");
-              }}
-            />
+        {payUsing === "wallet" && user.wallet < finalPrice && (
+          <div className="pg-status-banner is-pending mt-8">
+            <span style={{ fontSize: "0.78rem" }}>
+              Wallet balance kam hai (₹{user.wallet} / ₹{finalPrice}). Pehle
+              Wallet me balance add karein.
+            </span>
+            {typeof onOpenWallet === "function" && (
+              <button
+                type="button"
+                className="pay-copy-btn"
+                onClick={onOpenWallet}
+              >
+                💳 Add Money
+              </button>
+            )}
           </div>
         )}
 
         {modalErr && <p className="error-text mt-8">{modalErr}</p>}
 
         <button type="submit" className="btn-dark mt-12" disabled={busy}>
-          {busy ? "Ban raha hai..." : "Generate & Download Ready Karein"}
+          {busy
+            ? "Ban raha hai..."
+            : payUsing === "razorpay"
+              ? `⚡ Pay ₹${finalPrice} & Generate Ready Karein`
+              : "Generate & Download Ready Karein"}
         </button>
 
         {output && (

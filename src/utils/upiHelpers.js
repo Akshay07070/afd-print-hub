@@ -158,7 +158,7 @@ export async function downloadUpiQrPng({
     ctx.fillStyle = "#475569";
     ctx.font = "18px system-ui, -apple-system, sans-serif";
     ctx.fillText("PhonePe / GPay / Paytm -> Scan QR -> Gallery se select karein", width / 2, 714);
-    ctx.fillText("Payment ke baad 12-digit UTR number app me submit karein", width / 2, 748);
+    ctx.fillText("Payment ke baad website par wapas aakar Confirm button dabayein", width / 2, 748);
 
     const pngUrl = canvas.toDataURL("image/png");
     const link = document.createElement("a");

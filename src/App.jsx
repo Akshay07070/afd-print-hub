@@ -38,6 +38,10 @@ import {
   savePendingCheckout,
   verifyPhonePeOrder,
 } from "./utils/phonepeClient";
+import {
+  fetchRazorpayGatewayStatus,
+  runRazorpayCheckout,
+} from "./utils/razorpayClient";
 import CustomerAuth from "./components/CustomerAuth";
 import ToolsSection from "./components/ToolsSection";
 import "./App.css";
@@ -223,14 +227,17 @@ export default function App() {
     mode: "sandbox",
     provider: "PhonePe PG v2",
   });
+  const [rzpGateway, setRzpGateway] = useState({
+    configured: false,
+    mode: "sandbox",
+    provider: "Razorpay",
+  });
   const [pgBanner, setPgBanner] = useState(null);
   const pgReturnCheckedRef = useRef(false);
 
   const [activeTool, setActiveTool] = useState(null);
   const [files, setFiles] = useState([]);
   const [payUsing, setPayUsing] = useState("trial");
-  const [utrRef, setUtrRef] = useState("");
-  const [walletUtr, setWalletUtr] = useState("");
   const [cropRatio, setCropRatio] = useState("passport");
   const [customCrop, setCustomCrop] = useState(null);
   const [width, setWidth] = useState(413);
@@ -557,10 +564,10 @@ export default function App() {
     setOutput(null);
     setCustomCrop(null);
     setModalErr("");
-    setUtrRef("");
     if (user.trialsLeft > 0) setPayUsing("trial");
     else if (user.wallet >= toolPrice) setPayUsing("wallet");
-    else setPayUsing("upi");
+    else if (rzpGateway.configured) setPayUsing("razorpay");
+    else setPayUsing("wallet");
     window.history.pushState(
       { afdTab: tab, afdToolId: tool.id },
       "",
@@ -739,12 +746,21 @@ export default function App() {
       } else if (payUsing === "wallet") {
         if (user.wallet < price)
           throw new Error("Wallet balance kam hai. Add Money karein.");
-      } else if (payUsing === "upi" && price > 0) {
-        const cleanUtr = utrRef.replace(/\D/g, "");
-        if (cleanUtr.length !== 12) {
-          throw new Error("Kripya exact 12-digit numeric UTR / Ref ID daalein.");
-        }
-        paymentLabel = `UPI ₹${price} (UTR: ${cleanUtr})`;
+      } else if (payUsing === "razorpay" && price > 0) {
+        const verified = await runRazorpayCheckout({
+          amount: price,
+          purpose: "tool",
+          phone: user.phone,
+          name: user.name || "Customer",
+          shopName: settings.shopName || CONFIG.name,
+          itemId: activeTool.id,
+          itemLabel: activeTool.title,
+        });
+        paymentLabel = `Razorpay ₹${verified.amountRupees || price} (Ref: ${
+          verified.paymentId || verified.orderId
+        })`;
+      } else if (price > 0) {
+        throw new Error("Payment mode select karein (Wallet ya Online Pay).");
       }
 
       const { runTool } = await import("./utils/toolProcessor");
@@ -819,7 +835,6 @@ export default function App() {
         ])
       );
       setOutput(res);
-      setUtrRef("");
       setToast(`${activeTool.title} ready hai! Neeche se download karein.`);
     } catch (err) {
       setModalErr(err.message || "Error aaya. Dobara try karein.");
@@ -828,16 +843,17 @@ export default function App() {
     }
   }
 
-  const handleSubmitTopupRequest = (amount, utr) => {
+  const handleSubmitTopupRequest = (amount, refCode = "") => {
     const reqId = `TOP-${Date.now().toString().slice(-6)}`;
     const now = new Date().toLocaleTimeString("en-IN");
+    const cleanRef = String(refCode || reqId).trim();
     setTopupRequests((prev) => [
       {
         id: reqId,
         userName: user.name || "Customer",
         phone: user.phone,
         amount,
-        utr,
+        utr: cleanRef,
         status: "Pending Verification",
         time: now,
       },
@@ -847,14 +863,13 @@ export default function App() {
       {
         id: reqId,
         phone: user.phone,
-        text: `Wallet Top-up Request (+₹${amount} • UTR: ${utr})`,
+        text: `Wallet Top-up (+₹${amount} • Ref: ${cleanRef})`,
         status: "Pending Verification",
         time: now,
       },
       ...prev,
     ]);
-    setWalletUtr("");
-    setToast(`₹${amount} request submit ho gayi (Pending Verification).`);
+    setToast(`₹${amount} payment request submit ho gayi!`);
   };
 
   const handleApproveTopup = (reqId) => {
@@ -949,6 +964,9 @@ export default function App() {
     let active = true;
     fetchPhonePeGatewayStatus().then((info) => {
       if (active) setPgGateway(info);
+    });
+    fetchRazorpayGatewayStatus().then((info) => {
+      if (active) setRzpGateway(info);
     });
     return () => {
       active = false;
@@ -1188,6 +1206,118 @@ export default function App() {
     window.location.assign(res.redirectUrl);
   };
 
+  const handleWalletRazorpayPay = async (amount) => {
+    const cleanAmt = Math.max(10, Number(amount) || 10);
+    const verified = await runRazorpayCheckout({
+      amount: cleanAmt,
+      purpose: "wallet",
+      phone: user.phone,
+      name: user.name || "Customer",
+      shopName: settings.shopName || "AFD Print Hub",
+      itemId: "wallet_topup",
+      itemLabel: `Wallet Topup ₹${cleanAmt}`,
+    });
+
+    const verifiedAmt = Number(verified.amountRupees) || cleanAmt;
+    const orderKey = verified.paymentId || verified.orderId || `RZP-${Date.now()}`;
+    const now = new Date().toLocaleTimeString("en-IN");
+
+    if (!hasProcessedPaymentOrder(orderKey)) {
+      markPaymentOrderProcessed(orderKey);
+      setManagedUsers((prev) =>
+        prev.map((u) =>
+          u.phone === user.phone
+            ? { ...u, wallet: (Number(u.wallet) || 0) + verifiedAmt }
+            : u
+        )
+      );
+      setUser((prev) => {
+        const updated = {
+          ...prev,
+          wallet: (Number(prev.wallet) || 0) + verifiedAmt,
+        };
+        syncMemberToCloud(updated);
+        return updated;
+      });
+      setWalletLogs((prev) => [
+        {
+          id: orderKey,
+          phone: user.phone,
+          text: `Razorpay Instant Credit (+₹${verifiedAmt} • Ref: ${orderKey})`,
+          status: "Verified",
+          time: now,
+        },
+        ...prev,
+      ]);
+      setToast(`✅ ₹${verifiedAmt} Razorpay se wallet me instantly credit ho gaya!`);
+    }
+    return verified;
+  };
+
+  const handlePlanRazorpayPay = async (plan) => {
+    if (!plan) return null;
+    const cleanAmt = Math.max(10, Number(plan.price) || 99);
+    const verified = await runRazorpayCheckout({
+      amount: cleanAmt,
+      purpose: "premium",
+      phone: user.phone,
+      name: user.name || "Customer",
+      shopName: settings.shopName || "AFD Print Hub",
+      itemId: plan.id,
+      itemLabel: plan.name,
+    });
+
+    const verifiedAmt = Number(verified.amountRupees) || cleanAmt;
+    const orderKey = verified.paymentId || verified.orderId || `RZP-${Date.now()}`;
+    const now = new Date().toLocaleTimeString("en-IN");
+    const nextPlan = {
+      name: plan.name,
+      discountPercent: Number(plan.discountPercent) || 20,
+    };
+
+    if (!hasProcessedPaymentOrder(orderKey)) {
+      markPaymentOrderProcessed(orderKey);
+      setPlanRequests((prev) => [
+        {
+          id: orderKey,
+          userName: user.name || "Customer",
+          phone: user.phone,
+          planId: plan.id,
+          planName: nextPlan.name,
+          price: verifiedAmt,
+          discountPercent: nextPlan.discountPercent,
+          utr: orderKey,
+          status: "Approved",
+          time: now,
+          paymentGateway: "Razorpay",
+        },
+        ...prev,
+      ]);
+      setManagedUsers((prev) =>
+        prev.map((u) =>
+          u.phone === user.phone
+            ? {
+                ...u,
+                trialsMax: (Number(u.trialsMax) || 2) + 5,
+                activePlan: nextPlan,
+              }
+            : u
+        )
+      );
+      setUser((prev) => {
+        const updated = {
+          ...prev,
+          trialsLeft: (Number(prev.trialsLeft) || 0) + 5,
+          activePlan: nextPlan,
+        };
+        syncMemberToCloud(updated);
+        return updated;
+      });
+      setToast(`🎉 ${nextPlan.name} Razorpay se instantly activate ho gaya!`);
+    }
+    return verified;
+  };
+
   if (isDisplay) {
     return (
       <Suspense fallback={ROUTE_FALLBACK}>
@@ -1229,6 +1359,7 @@ export default function App() {
           activeUpiId={effectiveUpi}
           upiQrImage={!paramUpi ? settings.upiQrImage || "" : ""}
           pgGateway={pgGateway}
+          rzpGateway={rzpGateway}
           onAddQrOrder={(order) => {
             const fullOrder = {
               ...order,
@@ -1653,13 +1784,14 @@ export default function App() {
               activeUpiId={activeUpiId}
               upiQrImage={settings.upiQrImage || ""}
               whatsappPhone={settings.whatsappPhone || CONFIG.sponsored.contactPhone}
-              walletUtr={walletUtr}
-              setWalletUtr={setWalletUtr}
               walletLogs={walletLogs.filter((l) => l.phone === user.phone)}
               onSubmitTopupRequest={handleSubmitTopupRequest}
               onCopyUpi={handleCopyUpi}
+              onGoHome={() => goToTab("home")}
               pgGateway={pgGateway}
+              rzpGateway={rzpGateway}
               onPayWithPhonePe={handleWalletPhonePePay}
+              onPayWithRazorpay={handleWalletRazorpayPay}
             />
           </Suspense>
         )}
@@ -1675,8 +1807,11 @@ export default function App() {
               whatsappPhone={settings.whatsappPhone || CONFIG.sponsored.contactPhone}
               onCopyUpi={handleCopyUpi}
               onSubmitPlanRequest={handleSubmitPlanRequest}
+              onGoHome={() => goToTab("home")}
               pgGateway={pgGateway}
+              rzpGateway={rzpGateway}
               onPayPlanWithPhonePe={handlePlanPhonePePay}
+              onPayPlanWithRazorpay={handlePlanRazorpayPay}
             />
           </Suspense>
         )}
@@ -1882,13 +2017,12 @@ export default function App() {
             setPayUsing={setPayUsing}
             setModalErr={setModalErr}
             user={user}
-            shopName={settings.shopName}
             getPrice={getPrice}
-            activeUpiId={activeUpiId}
-            upiQrImage={settings.upiQrImage || ""}
-            utrRef={utrRef}
-            setUtrRef={setUtrRef}
-            onCopyUpi={handleCopyUpi}
+            rzpGateway={rzpGateway}
+            onOpenWallet={() => {
+              setActiveTool(null);
+              goToTab("wallet");
+            }}
             modalErr={modalErr}
             busy={busy}
             output={output}

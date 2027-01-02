@@ -11,50 +11,139 @@ export default function PremiumSection({
   whatsappPhone = "8007682488",
   onCopyUpi,
   onSubmitPlanRequest,
+  onGoHome,
   pgGateway = { configured: false, mode: "sandbox" },
+  rzpGateway = { configured: false, mode: "sandbox" },
   onPayPlanWithPhonePe,
+  onPayPlanWithRazorpay,
 }) {
   const [selectedPlan, setSelectedPlan] = useState(null);
-  const [utr, setUtr] = useState("");
-  const [err, setErr] = useState("");
   const [pgBusy, setPgBusy] = useState(false);
   const [pgError, setPgError] = useState("");
+  const [receipt, setReceipt] = useState(null);
 
-  const hasApiGateway = Boolean(pgGateway?.configured);
+  const hasRazorpay = Boolean(rzpGateway?.configured);
+  const hasPhonePe = Boolean(pgGateway?.configured);
+  const hasAnyGateway = hasRazorpay || hasPhonePe;
   const waNumber = cleanWhatsAppPhone(whatsappPhone, "918007682488");
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!selectedPlan) return;
-    const cleanUtr = utr.replace(/\D/g, "");
-    if (cleanUtr.length !== 12) {
-      setErr("Kripya exact 12-digit numeric UTR / Ref number daalein.");
-      return;
-    }
-    setErr("");
-    if (typeof onSubmitPlanRequest === "function") {
-      onSubmitPlanRequest(selectedPlan, cleanUtr);
-    }
-    setUtr("");
-    setSelectedPlan(null);
-  };
-
-  const handlePhonePePlanPay = async () => {
-    if (!selectedPlan || pgBusy || typeof onPayPlanWithPhonePe !== "function") {
-      return;
-    }
+  const handleGatewayPlanPay = async () => {
+    if (!selectedPlan || pgBusy) return;
     setPgError("");
     setPgBusy(true);
     try {
-      await onPayPlanWithPhonePe(selectedPlan);
+      if (hasRazorpay && typeof onPayPlanWithRazorpay === "function") {
+        const verified = await onPayPlanWithRazorpay(selectedPlan);
+        if (verified) {
+          setReceipt({
+            instant: true,
+            planName: selectedPlan.name,
+            price: verified.amountRupees || selectedPlan.price,
+            ref: verified.paymentId || verified.orderId || "Verified",
+          });
+          setSelectedPlan(null);
+        }
+        setPgBusy(false);
+        return;
+      }
+      if (hasPhonePe && typeof onPayPlanWithPhonePe === "function") {
+        await onPayPlanWithPhonePe(selectedPlan);
+        return;
+      }
     } catch (e) {
       setPgError(
         e?.message ||
-          "Online gateway abhi busy hai. Neeche Direct UPI QR / Copy UPI ID se pay karein."
+          "Online gateway abhi busy hai. Neeche QR Scan / Copy UPI ID se pay karein."
       );
       setPgBusy(false);
     }
   };
+
+  const handleConfirmDirectPlanPaid = () => {
+    if (!selectedPlan) return;
+    const refCode = `UPI-${Date.now().toString().slice(-6)}`;
+    onSubmitPlanRequest?.(selectedPlan, refCode);
+    setReceipt({
+      instant: false,
+      planName: selectedPlan.name,
+      price: selectedPlan.price,
+      ref: refCode,
+    });
+    setSelectedPlan(null);
+  };
+
+  if (receipt) {
+    const waText = `Maine ${receipt.planName} Plan ke liye ₹${receipt.price} UPI se pay kar diya hai (Ref: ${receipt.ref}). Kripya activate kar dein.`;
+    return (
+      <section
+        className="panel stack"
+        style={{ maxWidth: 480, margin: "0 auto", textAlign: "center", gap: 14 }}
+      >
+        <div
+          style={{
+            margin: "0 auto",
+            padding: "5px 14px",
+            borderRadius: 999,
+            background: receipt.instant ? "#dcfce7" : "#fef3c7",
+            color: receipt.instant ? "#166534" : "#92400e",
+            fontSize: "0.75rem",
+            fontWeight: 800,
+          }}
+        >
+          {receipt.instant
+            ? "🎉 PLAN INSTANTLY ACTIVATED"
+            : "✅ PLAN REQUEST CONFIRMED"}
+        </div>
+
+        <h2 style={{ margin: 0 }}>{receipt.planName}</h2>
+
+        <p className="muted" style={{ fontSize: "0.84rem", lineHeight: 1.55 }}>
+          {receipt.instant ? (
+            <>
+              ₹{receipt.price} payment verify ho gayi hai (Ref:{" "}
+              <code>{receipt.ref}</code>). Aapka Premium Plan + 5 Bonus Trials
+              abhi activate ho gaye hain!
+            </>
+          ) : (
+            <>
+              ₹{receipt.price} payment request submit ho gayi hai (Ref:{" "}
+              <code>{receipt.ref}</code>). Koi UTR daalne ki zaroorat nahi —
+              admin confirm karte hi plan activate ho jayega.
+            </>
+          )}
+        </p>
+
+        {!receipt.instant && (
+          <a
+            className="pay-copy-btn"
+            style={{
+              textDecoration: "none",
+              background: "#f0fdf4",
+              borderColor: "#86efac",
+              color: "#166534",
+              fontWeight: 800,
+            }}
+            href={`https://wa.me/${waNumber}?text=${encodeURIComponent(waText)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            💬 WhatsApp Par Screenshot Bhejein (Fast Activation)
+          </a>
+        )}
+
+        <button
+          type="button"
+          className="auth-submit-btn"
+          onClick={() => {
+            setReceipt(null);
+            if (typeof onGoHome === "function") onGoHome();
+          }}
+        >
+          🏠 Home Par Jayein
+        </button>
+      </section>
+    );
+  }
 
   return (
     <section className="panel stack">
@@ -63,7 +152,7 @@ export default function PremiumSection({
         <p className="muted">
           {activePlan
             ? `Active Plan: ${activePlan.name} (${activePlan.discountPercent}% off)`
-            : "Plan chunein, PhonePe / GPay / Paytm QR ya UPI ID se payment karein aur 12-digit UTR submit karein."}
+            : "Plan chunein aur bina UTR ke turant payment karein."}
         </p>
       </div>
 
@@ -118,9 +207,7 @@ export default function PremiumSection({
               type="button"
               className="auth-submit-btn"
               onClick={() => {
-                setErr("");
                 setPgError("");
-                setUtr("");
                 setSelectedPlan(plan);
               }}
             >
@@ -153,9 +240,7 @@ export default function PremiumSection({
               type="button"
               className="adm-act-red"
               onClick={() => {
-                setErr("");
                 setPgError("");
-                setUtr("");
                 setSelectedPlan(null);
               }}
             >
@@ -163,34 +248,42 @@ export default function PremiumSection({
             </button>
           </div>
 
-          {hasApiGateway && (
+          {hasAnyGateway && (
             <>
               <div className="pg-gateway-box">
                 <div className="pg-gateway-head">
-                  <span className="pg-brand-pill">💜 PhonePe Business Gateway</span>
+                  <span className="pg-brand-pill">
+                    {hasRazorpay
+                      ? "⚡ Razorpay Instant Pay"
+                      : "💜 PhonePe Business Gateway"}
+                  </span>
                   <span
                     className={`pg-mode-pill ${
-                      pgGateway.mode === "production" ? "is-live" : "is-sandbox"
+                      (hasRazorpay ? rzpGateway.mode : pgGateway.mode) ===
+                      "production"
+                        ? "is-live"
+                        : "is-sandbox"
                     }`}
                   >
-                    {pgGateway.mode === "production"
-                      ? "🟢 Live Active"
-                      : "🟡 Sandbox Test"}
+                    {(hasRazorpay ? rzpGateway.mode : pgGateway.mode) ===
+                    "production"
+                      ? "🟢 Live Auto-Activate"
+                      : "🟡 Test Mode"}
                   </span>
                 </div>
                 <button
                   type="button"
                   className="pg-btn-phonepe"
                   disabled={pgBusy}
-                  onClick={handlePhonePePlanPay}
+                  onClick={handleGatewayPlanPay}
                 >
                   {pgBusy
-                    ? "⏳ PhonePe Checkout khul raha hai..."
-                    : `⚡ PhonePe se ₹${selectedPlan.price} Pay & Instant Activate`}
+                    ? "⏳ Checkout khul raha hai..."
+                    : `⚡ Pay ₹${selectedPlan.price} & Instant Activate`}
                 </button>
                 {pgError && <p className="error-text">{pgError}</p>}
               </div>
-              <div className="pg-divider">Ya Direct UPI QR / Copy UPI ID se Pay Karein</div>
+              <div className="pg-divider">Ya QR Scan / UPI ID se Pay Karein</div>
             </>
           )}
 
@@ -203,50 +296,13 @@ export default function PremiumSection({
             onCopyUpi={onCopyUpi}
           />
 
-          <form className="pay-upi-box" onSubmit={handleSubmit}>
-            <label style={{ width: "100%", textAlign: "left" }}>
-              Payment ke baad 12-Digit UTR / Ref Number Daalein
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={12}
-                placeholder="Example: 600212345678 (12 digits)"
-                value={utr}
-                onChange={(e) => {
-                  setErr("");
-                  setUtr(e.target.value.replace(/\D/g, "").slice(0, 12));
-                }}
-              />
-            </label>
-
-            {err && <p className="error-text">{err}</p>}
-
-            <button type="submit" className="auth-submit-btn">
-              ✅ Submit UTR for Plan Activation
-            </button>
-
-            <a
-              className="pay-copy-btn"
-              style={{
-                textDecoration: "none",
-                width: "100%",
-                textAlign: "center",
-                background: "#f0fdf4",
-                borderColor: "#86efac",
-                color: "#166534",
-                fontWeight: 800,
-              }}
-              href={`https://wa.me/${waNumber}?text=${encodeURIComponent(
-                `Maine ${selectedPlan.name} Plan ke liye ₹${selectedPlan.price} UPI se bheje hain.${
-                  utr ? ` UTR: ${utr}.` : ""
-                } Plan activate kijiye.`
-              )}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              💬 Screenshot WhatsApp Par Bhejein
-            </a>
-          </form>
+          <button
+            type="button"
+            className="auth-submit-btn"
+            onClick={handleConfirmDirectPlanPaid}
+          >
+            ✅ Maine ₹{selectedPlan.price} Pay Kar Diya — Plan Confirm Karein
+          </button>
         </div>
       )}
     </section>
