@@ -4,12 +4,16 @@ import {
   buildPageNumbers,
   buildWhatsAppText,
   computeTotalPosts,
+  daysUntilDate,
+  deriveDisplayPostRows,
   formatDateIN,
   formatSyncStampIN,
   getDefaultAgeLimitForCategory,
+  getDocumentChecklistForCategory,
   getMarathiCategoryLabel,
   getMarathiSectionLabel,
   getMarathiTagLabel,
+  getOfficialDomainLabel,
   isClosingSoonUpdate,
   isExpiredUpdate,
   isSafeHttps,
@@ -751,6 +755,45 @@ export default function ExamUpdatesBoard({
 
   // Dedicated Next-Page View when a Bharti / Hall Ticket / Result post is opened
   if (isPostPageView) {
+    const displayPostRows = activeItem ? deriveDisplayPostRows(activeItem) : [];
+    const totalPostsDisplay = activeItem
+      ? computeTotalPosts(displayPostRows, activeItem.posts)
+      : "अधिकृत सूचनेनुसार";
+    const hasCadreGroups = displayPostRows.some((r) => r?.isGroup);
+    const numberedPostRows = displayPostRows.reduce((acc, row, idx) => {
+      if (row?.isGroup) {
+        return [...acc, { ...row, key: `grp-${row.name}-${idx}` }];
+      }
+      const serial = acc.filter((x) => !x.isGroup).length + 1;
+      return [...acc, { ...row, serial, key: `row-${row.name}-${idx}` }];
+    }, []);
+
+    const resolvedAgeLimit = activeItem
+      ? activeItem.ageLimit || getDefaultAgeLimitForCategory(activeItem.category)
+      : "";
+    const resolvedLocation = activeItem
+      ? activeItem.jobLocation ||
+        (activeItem.category === "Maharashtra" ? "महाराष्ट्र" : "संपूर्ण भारत")
+      : "";
+    const daysLeft = activeItem?.lastDate ? daysUntilDate(activeItem.lastDate) : null;
+    const isUrgentDate = daysLeft !== null && daysLeft >= 0 && daysLeft <= 7;
+    const isExpiredDate = daysLeft !== null && daysLeft < 0;
+    const deadlineBadge =
+      daysLeft === null
+        ? ""
+        : daysLeft < 0
+          ? "मुदत संपली"
+          : daysLeft === 0
+            ? "आज शेवटची तारीख!"
+            : `⏰ ${daysLeft} दिवस बाकी`;
+    const officialDomain = activeItem
+      ? getOfficialDomainLabel(activeItem.officialUrl)
+      : "-";
+    const docChecklist = activeItem
+      ? getDocumentChecklistForCategory(activeItem.category)
+      : [];
+    const linksSectionNum = activeItem?.section === "Bharti" ? "06" : "05";
+
     return (
       <section
         className="panel stack"
@@ -764,6 +807,7 @@ export default function ExamUpdatesBoard({
       >
         {/* Top Next-Page Navigation & Share Bar */}
         <div
+          className="bharti-no-print"
           style={{
             display: "flex",
             flexWrap: "wrap",
@@ -793,7 +837,7 @@ export default function ExamUpdatesBoard({
               ← सर्व भरती यादी (Back)
             </button>
             <span style={{ fontSize: "0.76rem", color: "#475569", fontWeight: 700 }}>
-              Exam &amp; Form ›{" "}
+              Home ›{" "}
               <strong style={{ color: "#0f766e" }}>
                 {activeItem?.department || activeItem?.category || "महाराष्ट्र शासन"}
               </strong>
@@ -802,6 +846,14 @@ export default function ExamUpdatesBoard({
 
           {activeItem && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <button
+                type="button"
+                className="pay-copy-btn"
+                style={{ minHeight: 36, padding: "7px 12px" }}
+                onClick={() => window.print()}
+              >
+                🖨️ प्रिंट / PDF
+              </button>
               <button
                 type="button"
                 className="pay-copy-btn"
@@ -832,7 +884,7 @@ export default function ExamUpdatesBoard({
         </div>
 
         {note && (
-          <div className="toast-bar">
+          <div className="toast-bar bharti-no-print">
             <span>{note}</span>
             <button type="button" onClick={() => setNote("")}>
               ×
@@ -859,6 +911,7 @@ export default function ExamUpdatesBoard({
         ) : (
           <>
             <article
+              className="bharti-detail-article"
               style={{
                 border: "1.5px solid #5eead4",
                 borderRadius: 18,
@@ -867,9 +920,10 @@ export default function ExamUpdatesBoard({
                 boxShadow: "0 14px 32px rgba(3, 37, 46, 0.1)",
               }}
             >
+              {/* AFD Signature Dark-Teal Header Banner */}
               <div
                 style={{
-                  background: "linear-gradient(125deg, #03252e 0%, #0f766e 100%)",
+                  background: "linear-gradient(125deg, #03252e 0%, #064e59 55%, #0f766e 100%)",
                   color: "#ffffff",
                   padding: "20px 22px",
                   display: "flex",
@@ -879,7 +933,7 @@ export default function ExamUpdatesBoard({
                   gap: 12,
                 }}
               >
-                <div style={{ maxWidth: 740 }}>
+                <div style={{ maxWidth: 760 }}>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
                     <span
                       style={{
@@ -891,7 +945,7 @@ export default function ExamUpdatesBoard({
                         fontWeight: 700,
                       }}
                     >
-                      {activeItem.department || activeItem.category} •{" "}
+                      {getMarathiCategoryLabel(activeItem.category)} •{" "}
                       {getMarathiSectionLabel(activeItem.section)}
                     </span>
                     {activeItem.autoSynced && (
@@ -907,7 +961,7 @@ export default function ExamUpdatesBoard({
                           fontWeight: 800,
                         }}
                       >
-                        🤖 दररोज ऑटो-अपडेट (मराठी)
+                        🤖 अधिकृत माहिती केंद्र
                       </span>
                     )}
                     {activeItem.tag && (
@@ -926,12 +980,19 @@ export default function ExamUpdatesBoard({
                       </span>
                     )}
                   </div>
-                  <h2 style={{ fontSize: "1.28rem", fontWeight: 800, lineHeight: 1.35, color: "#ffffff" }}>
+                  <h2
+                    style={{
+                      fontSize: "clamp(1.06rem, 2.2vw, 1.32rem)",
+                      fontWeight: 800,
+                      lineHeight: 1.38,
+                      color: "#ffffff",
+                    }}
+                  >
                     {activeItem.title}
                   </h2>
                 </div>
                 {isEditor && (
-                  <div style={{ display: "flex", gap: 6 }}>
+                  <div className="bharti-no-print" style={{ display: "flex", gap: 6 }}>
                     <button
                       type="button"
                       className="adm-act-amber"
@@ -943,6 +1004,7 @@ export default function ExamUpdatesBoard({
                 )}
               </div>
 
+              {/* Published / Updated Meta Strip */}
               <div
                 style={{
                   display: "flex",
@@ -957,338 +1019,420 @@ export default function ExamUpdatesBoard({
                   fontWeight: 700,
                 }}
               >
-                <span>प्रकाशित दिनांक: {formatDateIN(activeItem.postDate)}</span>
-                <span>शेवटचे अद्यतन: {formatDateIN(activeItem.updatedDate)}</span>
+                <span>📅 प्रकाशित दिनांक: {formatDateIN(activeItem.postDate)}</span>
+                <span>🔄 शेवटचे अद्यतन: {formatDateIN(activeItem.updatedDate)}</span>
               </div>
 
-              <div className="stack" style={{ padding: 22, gap: 16 }}>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-                  {activeItem.advtNo && (
+              <div className="stack" style={{ padding: "20px 18px", gap: 18 }}>
+                {/* 4-Tile Quick Facts KPI Bar */}
+                <div className="bharti-kpi-grid">
+                  <div className="bharti-kpi-tile">
+                    <span className="bharti-kpi-label">👥 एकूण जागा (Total)</span>
+                    <span className="bharti-kpi-value" style={{ color: "#0f766e" }}>
+                      {totalPostsDisplay}
+                    </span>
+                  </div>
+                  <div
+                    className={`bharti-kpi-tile${
+                      isUrgentDate || isExpiredDate ? " is-urgent" : ""
+                    }`}
+                  >
+                    <span className="bharti-kpi-label">📅 अंतिम दिनांक</span>
                     <span
+                      className="bharti-kpi-value"
                       style={{
-                        padding: "6px 13px",
-                        borderRadius: 10,
+                        color: isUrgentDate || isExpiredDate ? "#b91c1c" : "#03252e",
+                      }}
+                    >
+                      {activeItem.lastDate
+                        ? formatDateIN(activeItem.lastDate)
+                        : "सूचनेनुसार"}
+                    </span>
+                    {deadlineBadge && (
+                      <span
+                        style={{
+                          fontSize: "0.68rem",
+                          fontWeight: 800,
+                          color: isExpiredDate ? "#64748b" : "#b91c1c",
+                        }}
+                      >
+                        {deadlineBadge}
+                      </span>
+                    )}
+                  </div>
+                  <div className="bharti-kpi-tile">
+                    <span className="bharti-kpi-label">📍 नोकरी ठिकाण</span>
+                    <span className="bharti-kpi-value">{resolvedLocation}</span>
+                  </div>
+                  <div className="bharti-kpi-tile is-amber">
+                    <span className="bharti-kpi-label">📝 अर्ज पद्धत</span>
+                    <span className="bharti-kpi-value" style={{ color: "#92400e" }}>
+                      {activeItem.applyMode || "अधिकृत पोर्टल / PDF"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Section 01: Overview Table */}
+                <div className="bharti-sec-block">
+                  <div className="bharti-sec-head">
+                    <h3 className="bharti-sec-title">
+                      <span className="bharti-sec-num">01</span>
+                      भरतीचा संक्षिप्त आढावा (Key Overview)
+                    </h3>
+                    {activeItem.advtNo && (
+                      <span className="bharti-count-pill">
+                        जाहिरात क्र.: {activeItem.advtNo}
+                      </span>
+                    )}
+                  </div>
+                  <div className="bharti-table-card">
+                    <table className="bharti-table">
+                      <tbody>
+                        <tr>
+                          <td className="bharti-kv-label">🏛️ विभाग / संस्था</td>
+                          <td>
+                            <strong>
+                              {activeItem.department ||
+                                getMarathiCategoryLabel(activeItem.category)}
+                            </strong>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="bharti-kv-label">📂 भरती प्रवर्ग</td>
+                          <td>{getMarathiCategoryLabel(activeItem.category)}</td>
+                        </tr>
+                        {activeItem.advtNo && (
+                          <tr>
+                            <td className="bharti-kv-label">🔖 जाहिरात क्रमांक</td>
+                            <td>
+                              <strong>{activeItem.advtNo}</strong>
+                            </td>
+                          </tr>
+                        )}
+                        <tr>
+                          <td className="bharti-kv-label">👥 एकूण रिक्त जागा</td>
+                          <td>
+                            <span className="bharti-count-pill">{totalPostsDisplay}</span>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="bharti-kv-label">🌐 अधिकृत संकेतस्थळ</td>
+                          <td>
+                            <strong style={{ color: "#0f766e" }}>{officialDomain}</strong>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  {activeItem.summary && (
+                    <p
+                      style={{
+                        fontSize: "0.83rem",
+                        lineHeight: 1.65,
+                        color: "#334155",
                         background: "#f8fafc",
-                        border: "1px solid #cbd5e1",
-                        fontSize: "0.82rem",
-                        fontWeight: 700,
-                      }}
-                    >
-                      जाहिरात क्र.:{" "}
-                      <strong style={{ color: "#0f766e" }}>
-                        {activeItem.advtNo}
-                      </strong>
-                    </span>
-                  )}
-                  {activeItem.posts && (
-                    <span
-                      style={{
-                        padding: "6px 13px",
+                        border: "1px solid #e2e8f0",
+                        borderLeft: "4px solid #0f766e",
                         borderRadius: 10,
-                        background: "#ecfeff",
-                        border: "1px solid #99f6e4",
-                        fontSize: "0.82rem",
-                        fontWeight: 800,
-                        color: "#03252e",
+                        padding: "10px 13px",
                       }}
                     >
-                      एकूण जागा: {activeItem.posts}
-                    </span>
-                  )}
-                  {(activeItem.ageLimit || activeItem.section === "Bharti") && (
-                    <span
-                      style={{
-                        padding: "6px 13px",
-                        borderRadius: 10,
-                        background: "#fffbeb",
-                        border: "1px solid #fde68a",
-                        fontSize: "0.82rem",
-                        fontWeight: 800,
-                        color: "#92400e",
-                      }}
-                    >
-                      🎂 वयाची अट:{" "}
-                      {activeItem.ageLimit ||
-                        getDefaultAgeLimitForCategory(activeItem.category)}
-                    </span>
+                      {activeItem.summary}
+                    </p>
                   )}
                 </div>
 
-                {activeItem.summary && (
-                  <p
-                    style={{
-                      fontSize: "0.88rem",
-                      lineHeight: 1.7,
-                      color: "#334155",
-                    }}
-                  >
-                    {activeItem.summary}
-                  </p>
-                )}
-
-                {Array.isArray(activeItem.postRows) &&
-                  activeItem.postRows.length > 0 && (
-                    <div
-                      className="adm-table-wrap"
-                      style={{
-                        border: "1px solid #e2e8f0",
-                        borderRadius: 12,
-                        overflow: "hidden",
-                      }}
-                    >
-                      <table className="adm-table">
+                {/* Section 02: Structured Post & Cadre Vacancy Table */}
+                {numberedPostRows.length > 0 && (
+                  <div className="bharti-sec-block">
+                    <div className="bharti-sec-head">
+                      <h3 className="bharti-sec-title">
+                        <span className="bharti-sec-num">02</span>
+                        {hasCadreGroups
+                          ? "पदांचा व कॅडरनुसार सविस्तर तपशील"
+                          : "पदाचे नाव व पद संख्या तपशील"}
+                      </h3>
+                      <span className="bharti-count-pill">
+                        एकूण जागा: {totalPostsDisplay}
+                      </span>
+                    </div>
+                    <div className="bharti-table-card">
+                      <table className="bharti-table">
                         <thead>
                           <tr>
-                            <th>पद क्र.</th>
-                            <th>पदाचे नाव</th>
-                            <th>पद संख्या</th>
+                            <th className="is-center" style={{ width: 62 }}>
+                              अ. क्र.
+                            </th>
+                            <th>
+                              {hasCadreGroups
+                                ? "पदाचे नाव / ब्रांच व कॅडर"
+                                : "पदाचे नाव व तपशील"}
+                            </th>
+                            <th className="is-right" style={{ width: 120 }}>
+                              पद संख्या
+                            </th>
                           </tr>
                         </thead>
                         <tbody>
-                          {activeItem.postRows.map((pr, idx) => (
-                            <tr key={`${pr.name}-${idx}`}>
-                              <td>{idx + 1}</td>
-                              <td>{pr.name}</td>
-                              <td>
-                                <strong>{pr.count}</strong>
-                              </td>
-                            </tr>
-                          ))}
-                          <tr style={{ background: "#f0fdfa" }}>
-                            <td colSpan={2}>
-                              <strong>एकूण (Total)</strong>
-                            </td>
-                            <td>
-                              <strong>
-                                {computeTotalPosts(
-                                  activeItem.postRows,
-                                  activeItem.posts
-                                )}
-                              </strong>
-                            </td>
+                          {numberedPostRows.map((pr) =>
+                            pr.isGroup ? (
+                              <tr key={pr.key} className="bharti-group-row">
+                                <td colSpan={3}>📌 {pr.name}</td>
+                              </tr>
+                            ) : (
+                              <tr key={pr.key}>
+                                <td className="is-center">
+                                  <strong>{pr.serial}</strong>
+                                </td>
+                                <td>
+                                  <strong>{pr.name}</strong>
+                                </td>
+                                <td className="is-right">
+                                  <span className="bharti-count-pill">{pr.count}</span>
+                                </td>
+                              </tr>
+                            )
+                          )}
+                          <tr className="bharti-total-row">
+                            <td colSpan={2}>एकूण पद संख्या (Total)</td>
+                            <td className="is-right">{totalPostsDisplay}</td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
-                  )}
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                    gap: 10,
-                  }}
-                >
-                  {activeItem.qualification && (
-                    <div
-                      style={{
-                        background: "#f8fafc",
-                        border: "1px solid #e2e8f0",
-                        borderRadius: 12,
-                        padding: 13,
-                        fontSize: "0.82rem",
-                      }}
-                    >
-                      <div className="muted">🎓 शैक्षणिक पात्रता</div>
-                      <strong style={{ color: "#0f172a" }}>
-                        {activeItem.qualification}
-                      </strong>
-                    </div>
-                  )}
-                  {(activeItem.ageLimit || activeItem.section === "Bharti") && (
-                    <div
-                      style={{
-                        background: "#fffbeb",
-                        border: "1.5px solid #fde68a",
-                        borderRadius: 12,
-                        padding: 13,
-                        fontSize: "0.82rem",
-                      }}
-                    >
-                      <div style={{ color: "#92400e", fontWeight: 700, marginBottom: 2 }}>
-                        🎂 वयाची अट (Age Limit)
-                      </div>
-                      <strong style={{ color: "#0f172a" }}>
-                        {activeItem.ageLimit ||
-                          getDefaultAgeLimitForCategory(activeItem.category)}
-                      </strong>
-                    </div>
-                  )}
-                  {activeItem.jobLocation && (
-                    <div
-                      style={{
-                        background: "#f8fafc",
-                        border: "1px solid #e2e8f0",
-                        borderRadius: 12,
-                        padding: 13,
-                        fontSize: "0.82rem",
-                      }}
-                    >
-                      <div className="muted">📍 नोकरी ठिकाण</div>
-                      <strong style={{ color: "#0f172a" }}>
-                        {activeItem.jobLocation}
-                      </strong>
-                    </div>
-                  )}
-                  {activeItem.feeText && (
-                    <div
-                      style={{
-                        background: "#f8fafc",
-                        border: "1px solid #e2e8f0",
-                        borderRadius: 12,
-                        padding: 13,
-                        fontSize: "0.82rem",
-                      }}
-                    >
-                      <div className="muted">💳 अर्जाची फी</div>
-                      <strong style={{ color: "#0f172a" }}>
-                        {activeItem.feeText}
-                      </strong>
-                    </div>
-                  )}
-                  {activeItem.applyMode && (
-                    <div
-                      style={{
-                        background: "#f8fafc",
-                        border: "1px solid #e2e8f0",
-                        borderRadius: 12,
-                        padding: 13,
-                        fontSize: "0.82rem",
-                      }}
-                    >
-                      <div className="muted">📝 अर्ज पद्धत</div>
-                      <strong style={{ color: "#0f172a" }}>
-                        {activeItem.applyMode}
-                      </strong>
-                    </div>
-                  )}
-                </div>
-
-                {(activeItem.startDate ||
-                  activeItem.lastDate ||
-                  activeItem.examDateText) && (
-                  <div
-                    style={{
-                      borderLeft: "4px solid #0f766e",
-                      background: "#f0fdfa",
-                      padding: "14px 18px",
-                      borderRadius: 12,
-                      fontSize: "0.84rem",
-                    }}
-                  >
-                    <strong style={{ color: "#03252e" }}>महत्वाच्या तारखा</strong>
-                    <ul style={{ marginTop: 6, paddingLeft: 18, lineHeight: 1.8 }}>
-                      {activeItem.startDate && (
-                        <li>
-                          अर्ज सुरू दिनांक:{" "}
-                          <strong>{formatDateIN(activeItem.startDate)}</strong>
-                        </li>
-                      )}
-                      {activeItem.lastDate && (
-                        <li>
-                          अर्ज करण्याची शेवटची तारीख:{" "}
-                          <strong style={{ color: "#b91c1c" }}>
-                            {formatDateIN(activeItem.lastDate)}
-                          </strong>
-                        </li>
-                      )}
-                      {activeItem.examDateText && (
-                        <li>परीक्षा: {activeItem.examDateText}</li>
-                      )}
-                    </ul>
                   </div>
                 )}
 
-                {/* Official Action Link Cards */}
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
-                    gap: 10,
-                  }}
-                >
-                  {activeItem.shortNoticeUrl && (
-                    <a
-                      href={activeItem.shortNoticeUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{
-                        textDecoration: "none",
-                        padding: "12px 14px",
-                        borderRadius: 12,
-                        background: "#f8fafc",
-                        border: "1.5px solid #cbd5e1",
-                        color: "#0f172a",
-                        fontSize: "0.83rem",
-                        fontWeight: 800,
-                        textAlign: "center",
-                      }}
-                    >
-                      संक्षिप्त सूचना ↗
-                    </a>
-                  )}
-                  {activeItem.pdfUrl && (
-                    <a
-                      href={activeItem.pdfUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{
-                        textDecoration: "none",
-                        padding: "12px 14px",
-                        borderRadius: 12,
-                        background: "#f0fdfa",
-                        border: "1.5px solid #5eead4",
-                        color: "#0f766e",
-                        fontSize: "0.83rem",
-                        fontWeight: 800,
-                        textAlign: "center",
-                      }}
-                    >
-                      जाहिरात PDF ↗
-                    </a>
-                  )}
-                  {activeItem.applyUrl && (
-                    <a
-                      href={activeItem.applyUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{
-                        textDecoration: "none",
-                        padding: "12px 14px",
-                        borderRadius: 12,
-                        background: "#b91c1c",
-                        color: "#ffffff",
-                        fontSize: "0.83rem",
-                        fontWeight: 800,
-                        textAlign: "center",
-                      }}
-                    >
-                      ऑनलाइन अर्ज करा ↗
-                    </a>
-                  )}
-                  <a
-                    href={activeItem.officialUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{
-                      textDecoration: "none",
-                      padding: "12px 14px",
-                      borderRadius: 12,
-                      background: "#03252e",
-                      color: "#ffffff",
-                      fontSize: "0.83rem",
-                      fontWeight: 800,
-                      textAlign: "center",
-                    }}
-                  >
-                    अधिकृत वेबसाइट ↗
-                  </a>
+                {/* Section 03: Qualification, Age Limit & Fee Table */}
+                <div className="bharti-sec-block">
+                  <div className="bharti-sec-head">
+                    <h3 className="bharti-sec-title">
+                      <span className="bharti-sec-num">03</span>
+                      शैक्षणिक पात्रता, वयोमर्यादा व अर्ज शुल्क
+                    </h3>
+                  </div>
+                  <div className="bharti-table-card">
+                    <table className="bharti-table">
+                      <tbody>
+                        <tr>
+                          <td className="bharti-kv-label">🎓 शैक्षणिक पात्रता</td>
+                          <td>
+                            <strong>
+                              {activeItem.qualification || "मूळ अधिकृत जाहिरातीनुसार"}
+                            </strong>
+                          </td>
+                        </tr>
+                        {(activeItem.ageLimit || activeItem.section === "Bharti") && (
+                          <tr className="bharti-row-amber">
+                            <td className="bharti-kv-label">🎂 वयाची अट (Age Limit)</td>
+                            <td>
+                              <strong>{resolvedAgeLimit}</strong>
+                            </td>
+                          </tr>
+                        )}
+                        <tr>
+                          <td className="bharti-kv-label">💳 अर्ज शुल्क (Fee)</td>
+                          <td>
+                            <strong>
+                              {activeItem.feeText || "मूळ जाहिरातीनुसार"}
+                            </strong>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="bharti-kv-label">📍 नोकरीचे ठिकाण</td>
+                          <td>
+                            <strong>{resolvedLocation}</strong>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Section 04: Important Dates Schedule Table */}
+                <div className="bharti-sec-block">
+                  <div className="bharti-sec-head">
+                    <h3 className="bharti-sec-title">
+                      <span className="bharti-sec-num">04</span>
+                      महत्वाच्या तारखा वेळापत्रक (Important Dates)
+                    </h3>
+                  </div>
+                  <div className="bharti-table-card">
+                    <table className="bharti-table">
+                      <tbody>
+                        <tr>
+                          <td className="bharti-kv-label">📢 जाहिरात प्रसिद्धी दिनांक</td>
+                          <td>
+                            <strong>{formatDateIN(activeItem.postDate)}</strong>
+                          </td>
+                        </tr>
+                        {activeItem.startDate && (
+                          <tr>
+                            <td className="bharti-kv-label">🟢 अर्ज सुरू होण्याचा दिनांक</td>
+                            <td>
+                              <strong>{formatDateIN(activeItem.startDate)}</strong>
+                            </td>
+                          </tr>
+                        )}
+                        {activeItem.lastDate && (
+                          <tr className="bharti-row-urgent">
+                            <td className="bharti-kv-label">🔴 अर्ज करण्याची शेवटची तारीख</td>
+                            <td>
+                              <div
+                                style={{
+                                  display: "flex",
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                  gap: 8,
+                                }}
+                              >
+                                <strong style={{ color: "#b91c1c" }}>
+                                  {formatDateIN(activeItem.lastDate)}
+                                </strong>
+                                {deadlineBadge && (
+                                  <span
+                                    style={{
+                                      padding: "2px 8px",
+                                      borderRadius: 999,
+                                      background: isExpiredDate ? "#e2e8f0" : "#b91c1c",
+                                      color: isExpiredDate ? "#475569" : "#ffffff",
+                                      fontSize: "0.7rem",
+                                      fontWeight: 800,
+                                    }}
+                                  >
+                                    {deadlineBadge}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        <tr>
+                          <td className="bharti-kv-label">📝 परीक्षा / मुलाखत दिनांक</td>
+                          <td>
+                            <strong>
+                              {activeItem.examDateText ||
+                                "अधिकृत पोर्टलवर नंतर जाहीर करण्यात येईल"}
+                            </strong>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Section 05: AFD Cyber Cafe Document Checklist (Original Value-Add) */}
+                {activeItem.section === "Bharti" && docChecklist.length > 0 && (
+                  <div className="bharti-sec-block">
+                    <div className="bharti-sec-head">
+                      <h3 className="bharti-sec-title">
+                        <span className="bharti-sec-num">05</span>
+                        अर्जासाठी लागणारी सामान्य कागदपत्रे (AFD Quick Checklist)
+                      </h3>
+                    </div>
+                    <div className="bharti-checklist-grid">
+                      {docChecklist.map((doc) => (
+                        <div key={doc} className="bharti-checklist-item">
+                          <span className="bharti-checklist-dot">✓</span>
+                          <span>{doc}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Section 06: Official Important Links Table */}
+                <div className="bharti-sec-block">
+                  <div className="bharti-sec-head">
+                    <h3 className="bharti-sec-title">
+                      <span className="bharti-sec-num">{linksSectionNum}</span>
+                      अधिकृत महत्वाच्या लिंक्स (Official Links)
+                    </h3>
+                  </div>
+                  <div className="bharti-table-card">
+                    <table className="bharti-table">
+                      <thead>
+                        <tr>
+                          <th>तपशील</th>
+                          <th className="is-right">अधिकृत लिंक</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {activeItem.shortNoticeUrl && (
+                          <tr>
+                            <td>
+                              <strong>संक्षिप्त अधिकृत सूचना</strong>
+                            </td>
+                            <td className="is-right">
+                              <a
+                                href={activeItem.shortNoticeUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="bharti-link-btn is-pdf"
+                              >
+                                संक्षिप्त सूचना ↗
+                              </a>
+                            </td>
+                          </tr>
+                        )}
+                        {activeItem.pdfUrl && (
+                          <tr>
+                            <td>
+                              <strong>मूळ अधिकृत जाहिरात (PDF)</strong>
+                            </td>
+                            <td className="is-right">
+                              <a
+                                href={activeItem.pdfUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="bharti-link-btn is-pdf"
+                              >
+                                📄 जाहिरात PDF पहा ↗
+                              </a>
+                            </td>
+                          </tr>
+                        )}
+                        {activeItem.applyUrl && (
+                          <tr>
+                            <td>
+                              <strong>ऑनलाइन अर्ज पोर्टल (Apply Online)</strong>
+                            </td>
+                            <td className="is-right">
+                              <a
+                                href={activeItem.applyUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="bharti-link-btn is-apply"
+                              >
+                                📝 ऑनलाइन अर्ज करा ↗
+                              </a>
+                            </td>
+                          </tr>
+                        )}
+                        <tr>
+                          <td>
+                            <strong>अधिकृत शासकीय संकेतस्थळ</strong>
+                          </td>
+                          <td className="is-right">
+                            <a
+                              href={activeItem.officialUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="bharti-link-btn is-official"
+                            >
+                              🌐 अधिकृत वेबसाइट ↗
+                            </a>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             </article>
 
             {relatedPosts.length > 0 && (
-              <div className="stack" style={{ gap: 10 }}>
+              <div className="stack bharti-related-block" style={{ gap: 10 }}>
                 <h4 style={{ fontSize: "0.92rem", fontWeight: 800, color: "#03252e" }}>
                   इतर ताज्या भरती व परीक्षा अपडेट्स (More Posts)
                 </h4>
@@ -1338,8 +1482,8 @@ export default function ExamUpdatesBoard({
 
         <p style={{ fontSize: "0.71rem", color: "#64748b", textAlign: "center" }}>
           Disclaimer: हे खाजगी सायबर-कॅफे माहिती केंद्र आहे; कोणत्याही शासकीय
-          विभागाशी संलग्न नाही. अर्ज करण्यापूर्वी अधिकृत संकेतस्थळावरील मूळ
-          जाहिरात अवश्य वाचा.
+          विभागाशी संलग्न नाही. येथील माहिती केवळ शासकीय अधिकृत संकेतस्थळांवरील
+          सार्वजनिक तथ्यांवर आधारित असून अर्ज करण्यापूर्वी मूळ जाहिरात PDF अवश्य वाचा.
         </p>
       </section>
     );
@@ -1782,11 +1926,11 @@ export default function ExamUpdatesBoard({
             />
           </label>
           <label style={{ gridColumn: "1 / -1" }}>
-            पदाचे नाव व पद संख्या (Har line par: पदाचे नाव | संख्या)
+            पदाचे नाव व पद संख्या (दर ओळीवर: पदाचे नाव | संख्या — कॅडर/ब्रांच साठी # नाव)
             <textarea
-              rows={3}
+              rows={4}
               placeholder={
-                "पॉइंट्समन | 12000\nअसिस्टंट TL & AC | 500\nऑफिस असिस्टंट | 100"
+                "# एक्झिक्युटिव ब्रांच\nSSC जनरल सर्व्हिस | 80\nSSC पायलट | 24\n# टेक्निकल ब्रांच\nSSC इंजिनिअरिंग | 28"
               }
               value={form.postRowsText}
               onChange={(e) =>

@@ -3,12 +3,15 @@ import {
   buildPageNumbers,
   buildWhatsAppText,
   computeTotalPosts,
+  deriveDisplayPostRows,
   formatDateIN,
   formatSyncStampIN,
   getDefaultAgeLimitForCategory,
+  getDocumentChecklistForCategory,
   getMarathiCategoryLabel,
   getMarathiSectionLabel,
   getMarathiTagLabel,
+  getOfficialDomainLabel,
   isClosingSoonUpdate,
   isExpiredUpdate,
   isSafeHttps,
@@ -31,14 +34,46 @@ describe("examHelpers", () => {
     expect(isSafeHttps("javascript:alert(1)")).toBe(false);
   });
 
-  it("parses post rows and computes totals", () => {
-    const rows = parsePostRows("Clerk | 1,200\nPeon | 300");
+  it("parses post rows including cadre group subheaders and computes totals", () => {
+    const rows = parsePostRows("# एक्झिक्युटिव ब्रांच\nClerk | 1,200\n# टेक्निकल\nPeon | 300");
     expect(rows).toEqual([
+      { isGroup: true, name: "एक्झिक्युटिव ब्रांच", count: "" },
       { name: "Clerk", count: "1,200" },
+      { isGroup: true, name: "टेक्निकल", count: "" },
       { name: "Peon", count: "300" },
     ]);
-    expect(rowsToTextarea(rows)).toBe("Clerk | 1,200\nPeon | 300");
+    expect(rowsToTextarea(rows)).toBe("# एक्झिक्युटिव ब्रांच\nClerk | 1,200\n# टेक्निकल\nPeon | 300");
     expect(computeTotalPosts(rows, "")).toBe("1,500");
+  });
+
+  it("derives factual display post rows for auto-synced items without inventing splits", () => {
+    const singlePost = deriveDisplayPostRows({
+      section: "Bharti",
+      category: "Defence",
+      title: "इंडियन नेव्ही एसएससी ऑफिसर भरती 2027 अधिसूचना 270 पदांसाठी जारी",
+      posts: "270",
+      postRows: [],
+    });
+    expect(singlePost).toEqual([
+      { name: "SSC ऑफिसर (Short Service Commission)", count: "270" },
+    ]);
+
+    const multiPost = deriveDisplayPostRows({
+      section: "Bharti",
+      category: "Maharashtra",
+      title: "वैद्यकीय अधिकारी आणि ICTC प्रयोगशाळा तंत्रज्ञ पदांसाठी भरती अधिसूचना",
+      posts: "45",
+      postRows: [],
+    });
+    expect(multiPost).toHaveLength(2);
+    expect(multiPost[0].count).toBe("जाहिरातीनुसार");
+    expect(multiPost[1].count).toBe("जाहिरातीनुसार");
+
+    expect(getOfficialDomainLabel("https://www.joinindiannavy.gov.in/test")).toBe(
+      "joinindiannavy.gov.in"
+    );
+    expect(getDocumentChecklistForCategory("Banking").length).toBeGreaterThanOrEqual(5);
+    expect(getDocumentChecklistForCategory("Defence").length).toBeGreaterThanOrEqual(5);
   });
 
   it("detects expired and closing-soon updates accurately", () => {
